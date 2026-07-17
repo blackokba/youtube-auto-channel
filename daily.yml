@@ -2,12 +2,14 @@ name: Daily YouTube Short
 
 on:
   schedule:
-    - cron: '0 18 * * *'
-  workflow_dispatch:
+    - cron: '0 */6 * * *'  # كل 6 ساعات (عند الساعة 0, 6, 12, 18 UTC)
+  workflow_dispatch:      # للإطلاق اليدوي
 
 jobs:
   create-and-upload:
     runs-on: ubuntu-latest
+    timeout-minutes: 30   # حد أقصى 30 دقيقة
+    
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -18,17 +20,35 @@ jobs:
           python-version: '3.11'
 
       - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
 
       - name: Install dependencies
         run: pip install -r requirements.txt
 
       - name: Generate video
+        id: generate
         run: python generate_video.py
+        continue-on-error: true
+
+      - name: Check generation status
+        if: steps.generate.outcome == 'failure'
+        run: |
+          echo "❌ فشل توليد الفيديو"
+          exit 1
 
       - name: Upload to YouTube
+        if: success()
         env:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
         run: python upload_youtube.py
+
+      - name: Upload artifacts (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: output-files
+          path: output/
