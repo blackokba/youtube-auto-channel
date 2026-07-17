@@ -11,6 +11,7 @@ from PIL import Image
 import os
 import time
 import json
+from datetime import datetime
 
 # إعدادات
 VOICE = "ar-SA-HamedNeural"
@@ -24,14 +25,46 @@ FPS = 30
 
 
 def pick_topic():
-    """اختيار موضوع عشوائي من ملف topics.txt"""
+    """اختيار موضوع عشوائي من ملف topics.txt مع تتبع الموضوعات المستخدمة"""
+    log_file = f"{OUTPUT_DIR}/used_topics.json"
+    
+    # قراءة الموضوعات المستخدمة
+    used_topics = []
+    if os.path.exists(log_file):
+        try:
+            with open(log_file, "r", encoding="utf-8") as f:
+                used_topics = json.load(f)
+        except:
+            used_topics = []
+    
+    # قراءة جميع الموضوعات
     try:
         with open("topics.txt", "r", encoding="utf-8") as f:
             topics = [line.strip() for line in f if line.strip()]
-        return random.choice(topics)
     except FileNotFoundError:
         print("⚠️ ملف topics.txt غير موجود، استخدام موضوع افتراضي")
         return "حقائق مذهلة عن العالم"
+    
+    if not topics:
+        return "حقائق مذهلة عن العالم"
+    
+    # اختيار موضوع غير مستخدم
+    available = [t for t in topics if t not in used_topics]
+    if not available:
+        used_topics = []  # إعادة تعيين إذا انتهت الموضوعات
+        available = topics
+    
+    chosen = random.choice(available)
+    used_topics.append(chosen)
+    
+    # حفظ الموضوعات المستخدمة (الاحتفاظ بآخر 50)
+    if len(used_topics) > 50:
+        used_topics = used_topics[-50:]
+    
+    with open(log_file, "w", encoding="utf-8") as f:
+        json.dump(used_topics, f, ensure_ascii=False)
+    
+    return chosen
 
 
 def generate_script(topic, max_retries=3):
@@ -167,7 +200,7 @@ def generate_images(topic, script_parts, max_retries=3):
         if not success:
             # صورة بديلة في حال الفشل
             print(f"⚠️ استخدام صورة بديلة للصورة {i+1}")
-            fallback_url = f"https://picsum.photos/1080/1920?random={i+time.time()}"
+            fallback_url = f"https://picsum.photos/1080/1920?random={i+int(time.time())}"
             try:
                 r = requests.get(fallback_url, timeout=30)
                 with open(img_path, "wb") as f:
@@ -222,7 +255,6 @@ def build_video(image_paths, audio_path, output_path):
         if not os.path.exists(audio_path):
             print(f"⚠️ ملف الصوت غير موجود: {audio_path}")
             # إنشاء صوت وهمي
-            from moviepy.audio.io.AudioFileClip import AudioFileClip
             from moviepy.audio.AudioClip import AudioClip
             import numpy as np
             
@@ -281,6 +313,32 @@ def build_video(image_paths, audio_path, output_path):
         return False
 
 
+def log_run(status, topic, error=None):
+    """تسجيل حالة التشغيل"""
+    log_file = f"{OUTPUT_DIR}/run_log.json"
+    logs = []
+    if os.path.exists(log_file):
+        try:
+            with open(log_file, "r", encoding="utf-8") as f:
+                logs = json.load(f)
+        except:
+            logs = []
+    
+    logs.append({
+        "timestamp": datetime.now().isoformat(),
+        "topic": topic,
+        "status": status,
+        "error": str(error) if error else None
+    })
+    
+    # الاحتفاظ بآخر 100 تشغيل فقط
+    if len(logs) > 100:
+        logs = logs[-100:]
+    
+    with open(log_file, "w", encoding="utf-8") as f:
+        json.dump(logs, f, ensure_ascii=False, indent=2)
+
+
 def main():
     try:
         print("🚀 بدء توليد الفيديو...")
@@ -315,6 +373,7 @@ def main():
         
         if not image_paths:
             print("❌ فشل توليد الصور")
+            log_run("failed", topic, "فشل توليد الصور")
             return
         
         # بناء الفيديو
@@ -332,13 +391,16 @@ def main():
             
             elapsed = time.time() - start_time
             print(f"⏱️ الوقت المستغرق: {elapsed:.2f} ثانية")
+            log_run("success", topic)
         else:
             print("❌ فشل إنشاء الفيديو")
+            log_run("failed", topic, "فشل إنشاء الفيديو")
             
     except Exception as e:
         print(f"❌ خطأ عام: {e}")
         import traceback
         traceback.print_exc()
+        log_run("failed", "unknown", str(e))
 
 
 if __name__ == "__main__":
