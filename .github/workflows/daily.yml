@@ -29,27 +29,27 @@ jobs:
 
       - name: Generate video
         id: generate
-        run: |
-          python generate_video.py
-          echo "status=$?" >> $GITHUB_OUTPUT
+        env:
+          OPEN_IA_S: ${{ secrets.OPEN_IA_S }}
+        run: python generate_video.py
         continue-on-error: true
 
-      - name: List output files
+      - name: Check generation status
+        if: steps.generate.outcome == 'failure'
         run: |
-          echo "📂 محتويات مجلد output:"
-          ls -la output/ || echo "مجلد output غير موجود"
+          echo "❌ فشل توليد الفيديو"
+          exit 1
 
       - name: Upload to YouTube
+        if: success()
         env:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-        run: |
-          echo "🚀 بدء رفع الفيديو..."
-          python upload_youtube.py
+        run: python upload_youtube.py
 
-      - name: Upload artifacts
-        if: always()
+      - name: Upload artifacts (on failure)
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: output-files
