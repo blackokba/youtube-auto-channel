@@ -5,7 +5,3 @@ requests==2.31.0
 Pillow==10.1.0
 numpy==1.24.3
 edge-tts==6.1.9
-TTS==0.20.0
-pytoon==0.1.0
-torch==2.1.0
-soundfile==0.12.1
