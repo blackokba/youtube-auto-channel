@@ -77,7 +77,8 @@ def build_video(image_paths, audio_path, output_path):
     video = video.resize((1080, 1920))
     video.write_videofile(
         output_path, fps=30, codec="libx264", audio_codec="aac"
-    )def main():
+    )
+    def main():
     topic = pick_topic()
     print(f"الموضوع المختار: {topic}")
     script_text = generate_script(topic)
