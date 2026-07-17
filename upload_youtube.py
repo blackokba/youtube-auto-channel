@@ -1,11 +1,10 @@
 import os
-import pickle
-import google_auth_oauthlib.flow
 import googleapiclient.discovery
 import googleapiclient.http
 from google.oauth2.credentials import Credentials
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
+
 
 def get_authenticated_service():
     creds = Credentials(
