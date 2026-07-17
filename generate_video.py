@@ -9,7 +9,7 @@ import openai
 from moviepy.editor import (
     VideoFileClip, ImageClip, concatenate_videoclips, 
     ColorClip, AudioFileClip, CompositeVideoClip,
-    vfx, TextClip
+    vfx
 )
 from moviepy.audio.AudioClip import AudioClip
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageEnhance
@@ -29,6 +29,7 @@ MIN_DURATION = 15
 PIXABAY_API_KEY = "56737680-910ae18f96341e420dd4faaec"
 OPENAI_API_KEY = os.environ.get("OPEN_IA_S")
 
+# ✅ تهيئة OpenAI بالطريقة الصحيحة
 if OPENAI_API_KEY:
     openai.api_key = OPENAI_API_KEY
     print("✅ OpenAI API متاحة")
@@ -53,7 +54,7 @@ def generate_story_with_openai(topic):
     try:
         print("📝 توليد قصة باستخدام OpenAI...")
         
-        response = openai.chat.completions.create(
+        response = openai.ChatCompletion.create(
             model="gpt-3.5-turbo",
             messages=[
                 {"role": "system", "content": "أنت كاتب قصص محترف. اكتب قصة قصيرة مشوقة بالعربية."},
@@ -73,7 +74,6 @@ def generate_story_with_openai(topic):
 
 
 def generate_story_fallback(topic):
-    """قصة احتياطية"""
     return f"""هل تعلم أن {topic}? 
     هذه حقيقة مذهلة ستغير نظرتك للعالم. 
     اكتشف المزيد من المعلومات المثيرة. 
@@ -81,9 +81,8 @@ def generate_story_fallback(topic):
 
 
 def generate_audio_gtts(text, path):
-    """توليد صوت باستخدام gTTS"""
     try:
-        print("🔊 توليد الصوت باستخدام gTTS...")
+        print("🔊 توليد الصوت...")
         tts = gTTS(text=text, lang='ar', slow=False)
         tts.save(path)
         
@@ -97,12 +96,11 @@ def generate_audio_gtts(text, path):
 
 
 async def generate_audio_async(text, path):
-    """توليد الصوت"""
     return generate_audio_gtts(text, path)
 
 
 def generate_images_with_openai(story_parts):
-    """توليد صور كرتونية ثلاثية الأبعاد باستخدام DALL-E"""
+    """توليد صور باستخدام DALL-E"""
     if not OPENAI_API_KEY:
         return generate_images_fallback(story_parts)
     
@@ -110,26 +108,23 @@ def generate_images_with_openai(story_parts):
     
     for i, part in enumerate(story_parts):
         try:
-            print(f"🖼️ توليد صورة كرتونية {i+1} باستخدام DALL-E...")
+            print(f"🖼️ توليد صورة {i+1}...")
             
-            response = openai.images.generate(
-                model="dall-e-3",
-                prompt=f"{part}، رسم متحرك ثلاثي الأبعاد على غرار أفلام Disney و Pixar، ألوان زاهية، تفاصيل دقيقة، إضاءة سينمائية، أسلوب كرتوني، نسبة 9:16",
-                size="1024x1792",
-                quality="standard",
-                n=1
+            response = openai.Image.create(
+                prompt=f"{part}، منظر جميل، جودة عالية، ألوان نابضة، نسبة 9:16",
+                n=1,
+                size="1024x1792"
             )
             
             image_url = response.data[0].url
-            img_path = f"{OUTPUT_DIR}/cartoon_img_{i}.jpg"
+            img_path = f"{OUTPUT_DIR}/img_{i}.jpg"
             
             img_response = requests.get(image_url, timeout=60)
             with open(img_path, 'wb') as f:
                 f.write(img_response.content)
             
-            enhance_image(img_path, img_path)
             image_paths.append(img_path)
-            print(f"✅ تم توليد الصورة الكرتونية {i+1}")
+            print(f"✅ تم توليد الصورة {i+1}")
             
         except Exception as e:
             print(f"❌ فشل توليد الصورة {i+1}: {e}")
@@ -140,7 +135,6 @@ def generate_images_with_openai(story_parts):
 
 
 def generate_images_fallback(story_parts):
-    """صور احتياطية"""
     image_paths = []
     colors = [
         (41, 128, 185), (231, 76, 60), (46, 204, 113),
@@ -150,58 +144,42 @@ def generate_images_fallback(story_parts):
     for i, part in enumerate(story_parts):
         img_path = f"{OUTPUT_DIR}/fallback_img_{i}.jpg"
         color = colors[i % len(colors)]
-        create_professional_background(part, color, img_path)
+        create_background_with_text(part, color, img_path)
         image_paths.append(img_path)
     
     return image_paths
 
 
 def create_fallback_image(text, index):
-    """إنشاء خلفية احترافية"""
     colors = [
         (41, 128, 185), (231, 76, 60), (46, 204, 113),
         (155, 89, 182), (241, 196, 15), (230, 126, 34)
     ]
     img_path = f"{OUTPUT_DIR}/fallback_{index}.jpg"
     color = colors[index % len(colors)]
-    create_professional_background(text, color, img_path)
+    create_background_with_text(text, color, img_path)
     return img_path
 
 
-def enhance_image(image_path, output_path):
-    """تحسين جودة الصورة"""
-    try:
-        img = Image.open(image_path)
-        enhancer = ImageEnhance.Contrast(img)
-        img = enhancer.enhance(1.2)
-        img = img.filter(ImageFilter.SHARPEN)
-        img = img.resize((VIDEO_WIDTH, VIDEO_HEIGHT), Image.Resampling.LANCZOS)
-        img.save(output_path, 'JPEG', quality=92)
-        return output_path
-    except:
-        return image_path
-
-
-def create_professional_background(text, color, output_path):
-    """إنشاء خلفية احترافية مع نص"""
+def create_background_with_text(text, color, output_path):
+    """إنشاء خلفية مع نص (بدون TextClip)"""
     img = Image.new('RGB', (VIDEO_WIDTH, VIDEO_HEIGHT), color=color)
     draw = ImageDraw.Draw(img)
     
-    shapes = [
-        (100, 100, 400, 400, (255, 255, 255, 20)),
-        (600, 300, 900, 700, (255, 255, 255, 15)),
-        (200, 1200, 600, 1600, (255, 255, 255, 25)),
-        (700, 1400, 1000, 1800, (255, 255, 255, 10))
-    ]
+    # أشكال زخرفية
+    for _ in range(5):
+        x = random.randint(100, VIDEO_WIDTH-100)
+        y = random.randint(100, VIDEO_HEIGHT-100)
+        r = random.randint(100, 400)
+        draw.ellipse([x-r, y-r, x+r, y+r], fill=(255, 255, 255, 30))
     
-    for x1, y1, x2, y2, fill_color in shapes:
-        draw.ellipse([x1, y1, x2, y2], fill=fill_color)
-    
+    # إضافة نص
     try:
         font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 70)
     except:
         font = ImageFont.load_default()
     
+    # تقسيم النص
     words = text.split()
     lines = []
     current_line = []
@@ -222,9 +200,9 @@ def create_professional_background(text, color, output_path):
         except:
             x_position = 100
         
-        for offset in [(3, 3), (2, 2), (1, 1)]:
-            draw.text((x_position + offset[0], y_position + offset[1]), 
-                     line, fill=(0, 0, 0, 128), font=font)
+        # ظل
+        draw.text((x_position+3, y_position+3), line, fill=(0, 0, 0), font=font)
+        # نص
         draw.text((x_position, y_position), line, fill=(255, 255, 255), font=font)
         y_position += 80
     
@@ -232,8 +210,32 @@ def create_professional_background(text, color, output_path):
     return output_path
 
 
+def create_clip_safe(media, duration, text):
+    """إنشاء مقطع فيديو (بدون ANTIALIAS وبدون TextClip)"""
+    try:
+        # استخدام Resampling.LANCZOS بدلاً من ANTIALIAS
+        img = Image.open(media['path'])
+        img = img.resize((VIDEO_WIDTH, VIDEO_HEIGHT), Image.Resampling.LANCZOS)
+        temp_path = media['path'].replace('.jpg', '_resized.jpg')
+        img.save(temp_path, 'JPEG', quality=85)
+        
+        clip = ImageClip(temp_path).set_duration(duration)
+        
+        # تأثير تكبير بسيط
+        def zoom_effect(t):
+            return 1.0 + 0.03 * (t / duration)
+        
+        clip = clip.resize(zoom_effect).set_position('center')
+        clip = clip.fx(vfx.fadein, 0.3).fx(vfx.fadeout, 0.3)
+        
+        return clip
+        
+    except Exception as e:
+        print(f"⚠️ خطأ في المقطع: {e}")
+        return ColorClip(size=(VIDEO_WIDTH, VIDEO_HEIGHT), color=(20, 20, 30), duration=duration)
+
+
 def split_story(story, n=4):
-    """تقسيم القصة إلى أجزاء"""
     sentences = re.split(r'[\.\?\!]\s*', story)
     sentences = [s.strip() for s in sentences if len(s.strip()) > 5]
     
@@ -251,95 +253,10 @@ def split_story(story, n=4):
     return parts
 
 
-def create_clip_professional(media, duration, text):
-    """إنشاء مقطع احترافي"""
-    try:
-        if media['type'] == 'video':
-            clip = VideoFileClip(media['path'])
-            
-            if clip.duration > duration:
-                start = random.uniform(0, max(0, clip.duration - duration))
-                clip = clip.subclip(start, start + duration)
-            elif clip.duration < duration:
-                from moviepy.video.VideoClip import concatenate_videoclips
-                repeats = int(duration / clip.duration) + 1
-                clip = concatenate_videoclips([clip] * repeats)
-                clip = clip.subclip(0, duration)
-            
-            clip = clip.resize((VIDEO_WIDTH, VIDEO_HEIGHT))
-            
-        else:
-            clip = ImageClip(media['path']).set_duration(duration)
-            clip = clip.resize((VIDEO_WIDTH, VIDEO_HEIGHT))
-        
-        def zoom_effect(t):
-            if t < duration * 0.3:
-                return 1.0 + 0.05 * (t / (duration * 0.3))
-            elif t < duration * 0.7:
-                return 1.05
-            else:
-                return 1.05 - 0.05 * ((t - duration * 0.7) / (duration * 0.3))
-        
-        clip = clip.resize(zoom_effect).set_position('center')
-        clip = clip.fx(vfx.fadein, 0.5).fx(vfx.fadeout, 0.5)
-        
-        return clip
-        
-    except Exception as e:
-        print(f"⚠️ خطأ في المقطع: {e}")
-        return ColorClip(size=(VIDEO_WIDTH, VIDEO_HEIGHT), color=(20, 20, 30), duration=duration)
-
-
-def add_text_overlay(clip, text, duration):
-    """إضافة نص على الفيديو"""
-    try:
-        words = text.split()
-        lines = []
-        current_line = []
-        for word in words:
-            current_line.append(word)
-            if len(' '.join(current_line)) > 10:
-                lines.append(' '.join(current_line))
-                current_line = []
-        if current_line:
-            lines.append(' '.join(current_line))
-        
-        display_text = '\n'.join(lines)
-        
-        txt_clip = TextClip(
-            display_text,
-            fontsize=55,
-            color='white',
-            font='Arial',
-            stroke_color='black',
-            stroke_width=2,
-            method='caption',
-            size=(VIDEO_WIDTH - 80, None)
-        ).set_duration(duration)
-        
-        bg_clip = ColorClip(
-            size=(VIDEO_WIDTH - 40, txt_clip.h + 60),
-            color=(0, 0, 0),
-            duration=duration
-        ).set_opacity(0.5)
-        
-        bg_clip = bg_clip.set_position(('center', VIDEO_HEIGHT - txt_clip.h - 100))
-        txt_clip = txt_clip.set_position(('center', VIDEO_HEIGHT - txt_clip.h - 80))
-        
-        txt_clip = txt_clip.crossfadein(0.5).crossfadeout(0.5)
-        bg_clip = bg_clip.crossfadein(0.5).crossfadeout(0.5)
-        
-        return CompositeVideoClip([clip, bg_clip, txt_clip])
-        
-    except Exception as e:
-        print(f"⚠️ فشل إضافة النص: {e}")
-        return clip
-
-
 async def main_async():
     try:
         print("="*60)
-        print("🎬 بدء توليد فيديو Shorts مع صور كرتونية ثلاثية الأبعاد")
+        print("🎬 بدء توليد فيديو Shorts")
         print("="*60)
         
         topic = pick_topic()
@@ -350,26 +267,25 @@ async def main_async():
         
         # توليد الصوت
         audio_path = f"{OUTPUT_DIR}/voice.mp3"
-        audio_success = await generate_audio_async(story, audio_path)
+        await generate_audio_async(story, audio_path)
         
         # تقسيم القصة
         parts = split_story(story, 4)
         print(f"📸 أجزاء القصة: {len(parts)}")
         
-        # توليد صور كرتونية
+        # توليد صور
         image_paths = generate_images_with_openai(parts)
-        print(f"🖼️ تم توليد {len(image_paths)} صورة كرتونية")
+        print(f"🖼️ تم توليد {len(image_paths)} صورة")
         
         # بناء الفيديو
-        print("🎬 بناء الفيديو النهائي...")
+        print("🎬 بناء الفيديو...")
         clips = []
-        per_part = max(4, len(parts) / 4)
+        per_part = max(4, 45 / len(parts))
         
         for i, (part, img_path) in enumerate(zip(parts, image_paths)):
             print(f"🎬 مقطع {i+1}/{len(parts)}")
             media = {'type': 'image', 'path': img_path}
-            clip = create_clip_professional(media, per_part, part)
-            clip = add_text_overlay(clip, part, per_part)
+            clip = create_clip_safe(media, per_part, part)
             clips.append(clip)
         
         if not clips:
@@ -402,7 +318,7 @@ async def main_async():
             codec="libx264",
             audio_codec="aac",
             threads=2,
-            preset="medium",
+            preset="fast",
             verbose=False,
             logger=None
         )
@@ -414,7 +330,7 @@ async def main_async():
             with open(f"{OUTPUT_DIR}/title.txt", "w", encoding="utf-8") as f:
                 f.write(f"#shorts {topic}")
             with open(f"{OUTPUT_DIR}/description.txt", "w", encoding="utf-8") as f:
-                f.write(story + "\n\n#shorts #حقائق #معلومات #كرتون #رسوم_متحركة")
+                f.write(story + "\n\n#shorts #حقائق #معلومات")
             
             print("="*60)
             print("✅ تم إنشاء الفيديو بنجاح!")
