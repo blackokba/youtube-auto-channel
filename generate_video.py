@@ -3,15 +3,17 @@ import re
 import requests
 import os
 import time
+import json
 from moviepy.editor import (
     VideoFileClip, ImageClip, concatenate_videoclips, 
-    ColorClip, AudioFileClip, CompositeVideoClip
+    ColorClip, AudioFileClip, CompositeVideoClip,
+    TextClip
 )
 from moviepy.audio.AudioClip import AudioClip
 from PIL import Image, ImageDraw, ImageFont
 import numpy as np
-import json
-from datetime import datetime
+import edge_tts
+import asyncio
 
 OUTPUT_DIR = "output"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
@@ -19,7 +21,7 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 VIDEO_WIDTH = 1080
 VIDEO_HEIGHT = 1920
 FPS = 24
-MIN_DURATION = 20
+MIN_DURATION = 25
 
 # مفتاح Pixabay API
 PIXABAY_API_KEY = "56737680-910ae18f96341e420dd4faaec"
@@ -35,24 +37,48 @@ def pick_topic():
         return "حقائق مذهلة عن العالم"
 
 
-def generate_script(topic):
-    """توليد نص"""
+def generate_story(topic):
+    """توليد قصة كاملة من العنوان فقط"""
     try:
-        prompt = f"اكتب 6 جمل مفيدة بالعربية عن: {topic}"
+        prompt = f"اكتب قصة قصيرة مشوقة بالعربية عن: {topic}. القصة يجب أن تكون 8-10 جمل، مثيرة ومليئة بالتفاصيل."
         url = "https://text.pollinations.ai/" + requests.utils.quote(prompt)
-        r = requests.get(url, timeout=30)
-        script = r.text.strip()
-        if len(script) > 100:
-            return script
-    except:
-        pass
+        r = requests.get(url, timeout=60)
+        story = r.text.strip()
+        
+        # تنظيف النص
+        story = re.sub(r'[^\w\s،\.\?\!]', '', story)
+        
+        if len(story) > 200:
+            print(f"✅ تم توليد قصة ({len(story)} حرف)")
+            return story
+    except Exception as e:
+        print(f"⚠️ فشل توليد القصة: {e}")
     
-    return f"""هل تعلم أن {topic}؟ 
-    هذه حقيقة مذهلة ستغير نظرتك للعالم. 
+    # قصة افتراضية
+    return f"""هل تعلم أن {topic}؟ هذه حقيقة مذهلة ستغير نظرتك للعالم. 
     هناك العديد من الأسرار المخفية حول هذا الموضوع. 
-    اكتشف معنا المزيد من المعلومات المثيرة. 
+    اكتشف معنا المزيد من المعلومات المثيرة في هذا الفيديو القصير. 
     اشترك في القناة للمزيد من الحقائق المدهشة. 
     شارك هذا الفيديو مع أصدقائك لتعم الفائدة."""
+
+
+async def generate_audio(text, path):
+    """توليد صوت باستخدام Edge TTS"""
+    voice = "ar-SA-HamedNeural"
+    
+    try:
+        print("🔊 توليد الصوت...")
+        communicate = edge_tts.Communicate(text, voice)
+        await communicate.save(path)
+        
+        if os.path.exists(path) and os.path.getsize(path) > 1024:
+            size = os.path.getsize(path) / 1024
+            print(f"✅ تم توليد الصوت: {size:.1f} KB")
+            return True
+    except Exception as e:
+        print(f"❌ فشل توليد الصوت: {e}")
+    
+    return False
 
 
 def search_pixabay_videos(query, per_page=5):
@@ -63,8 +89,8 @@ def search_pixabay_videos(query, per_page=5):
             "key": PIXABAY_API_KEY,
             "q": query,
             "per_page": per_page,
-            "video_type": "all",  # all, film, animation
-            "orientation": "vertical"  # للحصول على فيديوهات عمودية
+            "video_type": "all",
+            "orientation": "vertical"
         }
         
         print(f"🔍 البحث عن فيديوهات: {query}")
@@ -75,22 +101,18 @@ def search_pixabay_videos(query, per_page=5):
             videos = data.get("hits", [])
             print(f"✅ تم العثور على {len(videos)} فيديو")
             return videos
-        else:
-            print(f"⚠️ خطأ في البحث: {response.status_code}")
-            return []
-            
     except Exception as e:
-        print(f"❌ فشل البحث: {e}")
-        return []
+        print(f"⚠️ فشل البحث: {e}")
+    
+    return []
 
 
 def download_video_from_pixabay(video_data, output_path):
     """تحميل فيديو من Pixabay"""
     try:
-        # الحصول على رابط الفيديو
         video_files = video_data.get("videos", {})
         
-        # اختيار أفضل جودة متاحة
+        # اختيار أفضل جودة
         video_url = None
         for quality in ["large", "medium", "small"]:
             if quality in video_files:
@@ -99,7 +121,6 @@ def download_video_from_pixabay(video_data, output_path):
                     break
         
         if not video_url:
-            print("⚠️ لا يوجد رابط فيديو متاح")
             return False
         
         print(f"📥 تحميل فيديو...")
@@ -115,145 +136,237 @@ def download_video_from_pixabay(video_data, output_path):
                 size = os.path.getsize(output_path) / (1024 * 1024)
                 print(f"✅ تم تحميل الفيديو: {size:.2f} MB")
                 return True
-        
-        return False
-        
     except Exception as e:
         print(f"❌ فشل التحميل: {e}")
-        return False
+    
+    return False
 
 
-def create_image_with_text(text, color, output_path):
-    """إنشاء صورة مع نص (للحالات البديلة)"""
-    img = Image.new('RGB', (VIDEO_WIDTH, VIDEO_HEIGHT), color=color)
-    draw = ImageDraw.Draw(img)
-    
-    # إضافة أشكال عشوائية
-    for _ in range(5):
-        x = random.randint(50, VIDEO_WIDTH-50)
-        y = random.randint(50, VIDEO_HEIGHT-50)
-        r = random.randint(50, 300)
-        colors_light = [
-            (255, 255, 255, 50),
-            (255, 255, 200, 40),
-            (200, 255, 255, 40)
-        ]
-        draw.ellipse([x-r, y-r, x+r, y+r], fill=random.choice(colors_light))
-    
-    # إضافة نص
+def search_pixabay_images(query, per_page=5):
+    """البحث عن صور في Pixabay"""
     try:
-        font = ImageFont.load_default()
+        url = "https://pixabay.com/api/"
+        params = {
+            "key": PIXABAY_API_KEY,
+            "q": query,
+            "per_page": per_page,
+            "image_type": "photo",
+            "orientation": "vertical"
+        }
         
+        response = requests.get(url, params=params, timeout=30)
+        
+        if response.status_code == 200:
+            data = response.json()
+            images = data.get("hits", [])
+            print(f"✅ تم العثور على {len(images)} صورة")
+            return images
+    except Exception as e:
+        print(f"⚠️ فشل البحث عن صور: {e}")
+    
+    return []
+
+
+def download_image_from_pixabay(image_data, output_path):
+    """تحميل صورة من Pixabay"""
+    try:
+        image_url = image_data.get("largeImageURL") or image_data.get("webformatURL")
+        
+        if not image_url:
+            return False
+        
+        response = requests.get(image_url, timeout=30)
+        
+        if response.status_code == 200:
+            with open(output_path, 'wb') as f:
+                f.write(response.content)
+            
+            if os.path.exists(output_path) and os.path.getsize(output_path) > 1024:
+                print(f"✅ تم تحميل الصورة")
+                return True
+    except Exception as e:
+        print(f"❌ فشل تحميل الصورة: {e}")
+    
+    return False
+
+
+def create_text_overlay(text, duration, position='center'):
+    """إنشاء نص متراكب على الفيديو"""
+    try:
         # تقسيم النص إلى سطور
         words = text.split()
         lines = []
         current_line = []
         for word in words:
             current_line.append(word)
-            if len(' '.join(current_line)) > 20:
+            if len(' '.join(current_line)) > 15:
                 lines.append(' '.join(current_line))
                 current_line = []
         if current_line:
             lines.append(' '.join(current_line))
         
-        # رسم النص
-        y_position = VIDEO_HEIGHT // 2 - (len(lines) * 30)
-        for line in lines:
-            bbox = draw.textbbox((0, 0), line, font=font)
-            text_width = bbox[2] - bbox[0]
-            x_position = (VIDEO_WIDTH - text_width) // 2
-            draw.text((x_position+2, y_position+2), line, fill=(0, 0, 0), font=font)
-            draw.text((x_position, y_position), line, fill=(255, 255, 255), font=font)
-            y_position += 40
-    except:
-        pass
-    
-    img.save(output_path, 'JPEG', quality=85)
-    return output_path
-
-
-def get_clip_from_video(video_path, duration):
-    """استخراج مقطع من الفيديو"""
-    try:
-        if not os.path.exists(video_path):
-            return None
-            
-        clip = VideoFileClip(video_path)
+        display_text = '\n'.join(lines)
         
-        # تقليل المدة
-        if clip.duration > duration:
-            # اختيار مقطع عشوائي
-            start = random.uniform(0, clip.duration - duration)
-            clip = clip.subclip(start, start + duration)
-        elif clip.duration < duration:
-            # تكرار الفيديو
-            from moviepy.video.VideoClip import concatenate_videoclips
-            repeats = int(duration / clip.duration) + 1
-            clip = concatenate_videoclips([clip] * repeats)
-            clip = clip.subclip(0, duration)
+        txt_clip = TextClip(
+            display_text,
+            fontsize=60,
+            color='white',
+            font='Arial',
+            stroke_color='black',
+            stroke_width=3,
+            method='caption',
+            size=(VIDEO_WIDTH - 100, None)
+        ).set_duration(duration)
         
-        # تغيير الحجم ليتناسب مع شاشة الهاتف
-        clip = clip.resize((VIDEO_WIDTH, VIDEO_HEIGHT))
+        # موقع النص
+        if position == 'bottom':
+            txt_clip = txt_clip.set_position(('center', VIDEO_HEIGHT - 300))
+        elif position == 'top':
+            txt_clip = txt_clip.set_position(('center', 100))
+        else:
+            txt_clip = txt_clip.set_position('center')
         
-        return clip
+        # تأثير ظهور
+        txt_clip = txt_clip.crossfadein(0.5).crossfadeout(0.5)
+        
+        return txt_clip
     except Exception as e:
-        print(f"⚠️ خطأ في معالجة الفيديو: {e}")
+        print(f"⚠️ فشل إنشاء النص: {e}")
         return None
 
 
-def create_fallback_clip(script_part, duration):
-    """إنشاء مقطع بديل (خلفية ملونة مع نص)"""
+def split_story_into_parts(story, n=4):
+    """تقسيم القصة إلى أجزاء متساوية"""
+    sentences = re.split(r'[\.\?\!]\s*', story)
+    sentences = [s.strip() for s in sentences if len(s.strip()) > 5]
+    
+    if len(sentences) < n:
+        while len(sentences) < n:
+            sentences.append(sentences[0] if sentences else story)
+    
+    parts = []
+    per_part = max(1, len(sentences) // n)
+    for i in range(n):
+        start = i * per_part
+        end = (i + 1) * per_part if i < n-1 else len(sentences)
+        part = '. '.join(sentences[start:end])
+        parts.append(part if part else sentences[0])
+    
+    return parts
+
+
+def get_media_for_part(part, index):
+    """الحصول على فيديو أو صورة لكل جزء"""
+    # محاولة البحث عن فيديو
+    video_path = f"{OUTPUT_DIR}/temp_video_{index}.mp4"
+    videos = search_pixabay_videos(part[:40], per_page=3)
+    
+    if videos:
+        video_data = random.choice(videos)
+        if download_video_from_pixabay(video_data, video_path):
+            return {'type': 'video', 'path': video_path}
+    
+    # إذا لم يوجد فيديو، ابحث عن صورة
+    img_path = f"{OUTPUT_DIR}/temp_image_{index}.jpg"
+    images = search_pixabay_images(part[:40], per_page=3)
+    
+    if images:
+        image_data = random.choice(images)
+        if download_image_from_pixabay(image_data, img_path):
+            return {'type': 'image', 'path': img_path}
+    
+    # خلفية ملونة كحل أخير
+    img_path = f"{OUTPUT_DIR}/fallback_{index}.jpg"
     colors = [
         (41, 128, 185), (231, 76, 60), (46, 204, 113),
-        (155, 89, 182), (241, 196, 15), (230, 126, 34),
-        (52, 152, 219), (26, 188, 156), (142, 68, 173)
+        (155, 89, 182), (241, 196, 15), (230, 126, 34)
     ]
-    color = random.choice(colors)
-    img_path = f"{OUTPUT_DIR}/fallback_{int(time.time())}.jpg"
-    create_image_with_text(script_part[:100], color, img_path)
+    color = colors[index % len(colors)]
+    img = Image.new('RGB', (VIDEO_WIDTH, VIDEO_HEIGHT), color=color)
+    img.save(img_path, 'JPEG', quality=85)
     
-    clip = ImageClip(img_path).set_duration(duration)
-    return clip
+    return {'type': 'image', 'path': img_path}
 
 
-def build_video(script_parts, output_path):
+def create_clip_from_media(media, duration, text):
+    """إنشاء مقطع فيديو من وسيط"""
+    try:
+        if media['type'] == 'video':
+            clip = VideoFileClip(media['path'])
+            
+            if clip.duration > duration:
+                start = random.uniform(0, clip.duration - duration)
+                clip = clip.subclip(start, start + duration)
+            elif clip.duration < duration:
+                from moviepy.video.VideoClip import concatenate_videoclips
+                repeats = int(duration / clip.duration) + 1
+                clip = concatenate_videoclips([clip] * repeats)
+                clip = clip.subclip(0, duration)
+            
+            clip = clip.resize((VIDEO_WIDTH, VIDEO_HEIGHT))
+        
+        else:  # image
+            img = Image.open(media['path'])
+            img = img.resize((VIDEO_WIDTH, VIDEO_HEIGHT), Image.Resampling.LANCZOS)
+            temp_path = media['path'].replace('.jpg', '_resized.jpg')
+            img.save(temp_path, 'JPEG', quality=85)
+            clip = ImageClip(temp_path).set_duration(duration)
+        
+        # تأثير تكبير بطيء
+        def resize_func(t):
+            scale = 1.0 + 0.04 * (t / duration)
+            return scale
+        
+        clip = clip.resize(resize_func)
+        clip = clip.set_position('center')
+        
+        # إضافة نص
+        if text:
+            txt_clip = create_text_overlay(text[:100], duration, 'bottom')
+            if txt_clip:
+                clip = CompositeVideoClip([clip, txt_clip])
+        
+        return clip
+        
+    except Exception as e:
+        print(f"⚠️ خطأ في إنشاء المقطع: {e}")
+        return None
+
+
+def build_video(parts, audio_path, output_path):
     """بناء الفيديو النهائي"""
     try:
         print("🎬 بدء بناء الفيديو...")
         
-        if not script_parts:
-            print("❌ لا يوجد نص")
+        if not parts:
+            print("❌ لا توجد أجزاء")
             return False
         
-        # مدة كل مقطع
-        per_clip = max(6, MIN_DURATION / len(script_parts))
-        total_duration = per_clip * len(script_parts)
-        print(f"⏱️ كل مقطع: {per_clip:.2f} ثانية")
-        print(f"⏱️ المدة الإجمالية: {total_duration:.2f} ثانية")
+        # تحميل الصوت
+        audio = None
+        if os.path.exists(audio_path) and os.path.getsize(audio_path) > 1024:
+            try:
+                audio = AudioFileClip(audio_path)
+                total_duration = audio.duration
+                print(f"🎵 مدة الصوت: {total_duration:.2f} ثانية")
+            except Exception as e:
+                print(f"⚠️ خطأ في تحميل الصوت: {e}")
+                total_duration = max(MIN_DURATION, len(parts) * 5)
+        else:
+            print("⚠️ لا يوجد صوت، استخدام مدة افتراضية")
+            total_duration = max(MIN_DURATION, len(parts) * 5)
         
+        # مدة كل جزء
+        per_part = max(5, total_duration / len(parts))
+        print(f"⏱️ كل جزء: {per_part:.2f} ثانية")
+        
+        # إنشاء المقاطع
         clips = []
-        
-        for i, part in enumerate(script_parts):
-            print(f"🎬 معالجة المقطع {i+1}/{len(script_parts)}")
+        for i, part in enumerate(parts):
+            print(f"🎬 معالجة الجزء {i+1}/{len(parts)}")
             
-            # البحث عن فيديو في Pixabay
-            search_query = part[:50]  # استخدام أول 50 حرف كبحث
-            videos = search_pixabay_videos(search_query, per_page=3)
-            
-            clip = None
-            
-            if videos:
-                # اختيار فيديو عشوائي
-                video_data = random.choice(videos)
-                video_path = f"{OUTPUT_DIR}/temp_video_{i}.mp4"
-                
-                if download_video_from_pixabay(video_data, video_path):
-                    clip = get_clip_from_video(video_path, per_clip)
-            
-            # إذا فشل، استخدم خلفية ملونة
-            if clip is None:
-                print(f"⚠️ استخدام خلفية بديلة للمقطع {i+1}")
-                clip = create_fallback_clip(part, per_clip)
+            media = get_media_for_part(part, i)
+            clip = create_clip_from_media(media, per_part, part)
             
             if clip:
                 clips.append(clip)
@@ -266,14 +379,16 @@ def build_video(script_parts, output_path):
         print("🔄 دمج المقاطع...")
         video = concatenate_videoclips(clips, method="compose")
         
-        # إضافة صوت خفيف
-        try:
-            def make_frame(t):
-                return 0.05 * np.sin(2 * np.pi * 440 * t) * np.exp(-t/20)
-            audio = AudioClip(make_frame, duration=total_duration)
+        # إضافة الصوت
+        if audio:
+            if audio.duration > video.duration:
+                audio = audio.subclip(0, video.duration)
+            elif audio.duration < video.duration:
+                from moviepy.audio.AudioClip import concatenate_audioclips
+                repeats = int(video.duration / audio.duration) + 1
+                audio = concatenate_audioclips([audio] * repeats)
+                audio = audio.subclip(0, video.duration)
             video = video.set_audio(audio)
-        except:
-            pass
         
         # حفظ الفيديو
         print("💾 حفظ الفيديو...")
@@ -281,7 +396,7 @@ def build_video(script_parts, output_path):
             output_path,
             fps=FPS,
             codec="libx264",
-            audio_codec="aac",
+            audio_codec="aac" if audio else None,
             threads=2,
             preset="fast",
             verbose=False,
@@ -302,48 +417,63 @@ def build_video(script_parts, output_path):
         return False
 
 
-def main():
+async def main_async():
+    """الوظيفة الرئيسية غير المتزامنة"""
     try:
         print("="*60)
-        print("🚀 بدء توليد الفيديو باستخدام Pixabay")
+        print("🚀 بدء توليد الفيديو مع قصص وصور حقيقية")
         print("="*60)
         
         # 1. اختيار موضوع
         topic = pick_topic()
         print(f"📌 الموضوع: {topic}")
         
-        # 2. توليد النص
-        script_text = generate_script(topic)
-        print(f"📝 النص: {script_text[:100]}...")
+        # 2. توليد قصة
+        story = generate_story(topic)
+        print(f"📝 القصة: {story[:100]}...")
+        print(f"📝 طول القصة: {len(story)} حرف")
         
-        # 3. تقسيم النص
-        parts = re.split(r'[\.\?\!]\s*', script_text)
-        parts = [p.strip() for p in parts if len(p.strip()) > 10][:3]
-        while len(parts) < 3:
-            parts.append(parts[0] if parts else script_text)
-        print(f"📸 أجزاء النص: {len(parts)}")
+        # 3. توليد الصوت
+        audio_path = f"{OUTPUT_DIR}/voice.mp3"
+        audio_success = await generate_audio(story, audio_path)
         
-        # 4. بناء الفيديو
+        if not audio_success:
+            print("⚠️ فشل توليد الصوت، لكننا نستمر...")
+        
+        # 4. تقسيم القصة
+        parts = split_story_into_parts(story, 4)
+        print(f"📸 أجزاء القصة: {len(parts)}")
+        
+        # 5. بناء الفيديو
         video_path = f"{OUTPUT_DIR}/final_video.mp4"
-        success = build_video(parts, video_path)
+        success = build_video(parts, audio_path, video_path)
         
         if success:
             # حفظ البيانات
             with open(f"{OUTPUT_DIR}/title.txt", "w", encoding="utf-8") as f:
                 f.write(f"#shorts {topic}")
             with open(f"{OUTPUT_DIR}/description.txt", "w", encoding="utf-8") as f:
-                f.write(script_text + "\n\n#shorts #حقائق #معلومات #ثقافة #تعليم")
+                f.write(story + "\n\n#shorts #قصة #حقائق #معلومات #ثقافة #تعليم")
             
             print("="*60)
             print("✅ تم إنشاء الفيديو بنجاح!")
             print("="*60)
+            return True
         else:
             print("❌ فشل إنشاء الفيديو")
+            return False
             
     except Exception as e:
         print(f"❌ خطأ عام: {e}")
         import traceback
         traceback.print_exc()
+        return False
+
+
+def main():
+    """تشغيل الوظيفة الرئيسية"""
+    success = asyncio.run(main_async())
+    return success
 
 
 if __name__ == "__main__":
