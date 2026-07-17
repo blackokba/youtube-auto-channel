@@ -29,30 +29,26 @@ jobs:
 
       - name: Generate video
         id: generate
-        run: python generate_video.py
+        run: |
+          python generate_video.py
+          echo "status=$?" >> $GITHUB_OUTPUT
         continue-on-error: true
 
-      - name: Check if video was generated
-        id: check_video
+      - name: List output files
         run: |
-          if [ -f "output/final_video.mp4" ]; then
-            echo "✅ Video generated successfully"
-            echo "video_exists=true" >> $GITHUB_OUTPUT
-          else
-            echo "❌ Video not found"
-            echo "video_exists=false" >> $GITHUB_OUTPUT
-          fi
-          ls -la output/ || echo "No output folder"
+          echo "📂 محتويات مجلد output:"
+          ls -la output/ || echo "مجلد output غير موجود"
 
       - name: Upload to YouTube
-        if: steps.check_video.outputs.video_exists == 'true'
         env:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-        run: python upload_youtube.py
+        run: |
+          echo "🚀 بدء رفع الفيديو..."
+          python upload_youtube.py
 
-      - name: Upload artifacts (always)
+      - name: Upload artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
