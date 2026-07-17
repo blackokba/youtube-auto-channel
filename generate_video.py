@@ -17,10 +17,14 @@ import numpy as np
 OUTPUT_DIR = "output"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-VIDEO_WIDTH = 1080
-VIDEO_HEIGHT = 1920
+# ✅ إعدادات الفيديو العادي (أفقي 16:9)
+VIDEO_WIDTH = 1920
+VIDEO_HEIGHT = 1080
 FPS = 24
-MIN_DURATION = 20
+
+# ✅ مدة الفيديو: بين 60 ثانية و 15 دقيقة
+MIN_DURATION = 60   # دقيقة واحدة كحد أدنى
+MAX_DURATION = 900  # 15 دقيقة كحد أقصى
 
 PIXABAY_API_KEY = "56737680-910ae18f96341e420dd4faaec"
 
@@ -35,52 +39,55 @@ def pick_topic():
 
 
 def generate_story(topic):
-    """توليد قصة قصيرة"""
+    """توليد قصة طويلة (مناسبة لفيديو عادي)"""
     try:
-        prompt = f"اكتب 4 جمل بالعربية عن: {topic}"
+        prompt = f"اكتب قصة طويلة ومفصلة بالعربية عن: {topic}. القصة يجب أن تكون 15-20 جملة، مثيرة وغنية بالمعلومات."
         url = "https://text.pollinations.ai/" + requests.utils.quote(prompt)
-        r = requests.get(url, timeout=60)
+        r = requests.get(url, timeout=90)
         story = r.text.strip()
         story = re.sub(r'[^\w\s،\.\?\!]', '', story)
-        if len(story) > 50:
+        if len(story) > 200:
+            print(f"✅ تم توليد قصة ({len(story)} حرف)")
             return story
-    except:
-        pass
+    except Exception as e:
+        print(f"⚠️ فشل توليد القصة: {e}")
     
+    # قصة أطول للفيديوهات العادية
     return f"""هل تعلم أن {topic}؟ 
     هذه حقيقة مذهلة ستغير نظرتك للعالم. 
-    اكتشف المزيد من المعلومات المثيرة. 
-    اشترك في القناة للمزيد من الحقائق."""
+    هناك العديد من الأسرار المخفية حول هذا الموضوع. 
+    في هذا الفيديو، سنستكشف كل التفاصيل المثيرة. 
+    تابع معنا حتى النهاية لتكتشف كل شيء. 
+    لا تنسى مشاركة هذا الفيديو مع أصدقائك. 
+    اشترك في القناة للمزيد من المحتوى المميز."""
 
 
 def draw_text_on_image(text, image_path, output_path):
-    """رسم نص على الصورة مباشرة (بدون ImageMagick)"""
+    """رسم نص على الصورة"""
     try:
         img = Image.open(image_path)
         draw = ImageDraw.Draw(img)
         
-        # استخدام الخط الافتراضي
         try:
             font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 60)
         except:
             font = ImageFont.load_default()
         
-        # تقسيم النص
+        # تقسيم النص إلى سطور
         words = text.split()
         lines = []
         current_line = []
         for word in words:
             current_line.append(word)
-            if len(' '.join(current_line)) > 15:
+            if len(' '.join(current_line)) > 20:
                 lines.append(' '.join(current_line))
                 current_line = []
         if current_line:
             lines.append(' '.join(current_line))
         
-        # حساب ارتفاع النص
-        y_position = VIDEO_HEIGHT - 200 - (len(lines) * 50)
+        # موقع النص في الأسفل
+        y_position = VIDEO_HEIGHT - 250 - (len(lines) * 55)
         
-        # رسم كل سطر
         for line in lines:
             bbox = draw.textbbox((0, 0), line, font=font)
             text_width = bbox[2] - bbox[0]
@@ -88,9 +95,9 @@ def draw_text_on_image(text, image_path, output_path):
             
             # ظل النص
             draw.text((x_position+3, y_position+3), line, fill=(0, 0, 0), font=font)
-            # النص الرئيسي
+            # النص الأساسي
             draw.text((x_position, y_position), line, fill=(255, 255, 255), font=font)
-            y_position += 50
+            y_position += 55
         
         img.save(output_path, 'JPEG', quality=85)
         return output_path
@@ -104,12 +111,12 @@ def create_image_with_text(text, color, output_path):
     img = Image.new('RGB', (VIDEO_WIDTH, VIDEO_HEIGHT), color=color)
     draw = ImageDraw.Draw(img)
     
-    # أشكال عشوائية
-    for _ in range(4):
+    # أشكال زخرفية
+    for _ in range(5):
         x = random.randint(100, VIDEO_WIDTH-100)
         y = random.randint(100, VIDEO_HEIGHT-100)
-        r = random.randint(100, 300)
-        draw.ellipse([x-r, y-r, x+r, y+r], fill=(255, 255, 255, 40))
+        r = random.randint(100, 400)
+        draw.ellipse([x-r, y-r, x+r, y+r], fill=(255, 255, 255, 30))
     
     img.save(output_path, 'JPEG', quality=85)
     return draw_text_on_image(text, output_path, output_path)
@@ -129,17 +136,23 @@ async def generate_audio(text, path):
     except Exception as e:
         print(f"❌ فشل الصوت: {e}")
     
-    # صوت افتراضي
+    # صوت افتراضي (طويل بما يكفي للفيديو العادي)
     try:
-        duration = max(15, len(text) * 0.3)
+        duration = max(MIN_DURATION, min(MAX_DURATION, len(text) * 0.3))
+        print(f"🔊 إنشاء صوت افتراضي: {duration:.1f} ثانية")
+        
         def make_frame(t):
-            return 0.1 * np.sin(2 * np.pi * 440 * t) * np.exp(-t/30)
+            freq = 440 + 50 * (t / duration)
+            return 0.1 * np.sin(2 * np.pi * freq * t) * np.exp(-t/30)
+        
         audio = AudioClip(make_frame, duration=duration)
         audio.write_audiofile(path, fps=44100, verbose=False, logger=None)
         print(f"✅ صوت افتراضي: {duration:.1f} ثانية")
         return True
-    except:
-        return False
+    except Exception as e:
+        print(f"❌ فشل الصوت الافتراضي: {e}")
+    
+    return False
 
 
 def search_pixabay(query, media_type='video'):
@@ -153,8 +166,8 @@ def search_pixabay(query, media_type='video'):
         params = {
             "key": PIXABAY_API_KEY,
             "q": query[:40],
-            "per_page": 2,
-            "orientation": "vertical"
+            "per_page": 3,
+            "orientation": "horizontal"  # ✅ أفقي للفيديو العادي
         }
         
         response = requests.get(url, params=params, timeout=20)
@@ -162,6 +175,7 @@ def search_pixabay(query, media_type='video'):
             data = response.json()
             hits = data.get("hits", [])
             if hits:
+                print(f"✅ تم العثور على {len(hits)} وسيط")
                 return hits
     except Exception as e:
         print(f"⚠️ فشل البحث: {e}")
@@ -200,21 +214,26 @@ def download_media(item, output_path, media_type='video'):
 
 def get_media_for_part(part, index):
     """الحصول على وسيط لكل جزء"""
-    colors = [(41, 128, 185), (231, 76, 60), (46, 204, 113), (155, 89, 182)]
+    colors = [
+        (41, 128, 185), (231, 76, 60), (46, 204, 113), 
+        (155, 89, 182), (241, 196, 15), (230, 126, 34)
+    ]
     
     # محاولة الحصول على فيديو
     video_path = f"{OUTPUT_DIR}/temp_video_{index}.mp4"
     videos = search_pixabay(part, 'video')
     if videos:
-        if download_media(videos[0], video_path, 'video'):
-            return {'type': 'video', 'path': video_path}
+        for video in videos[:3]:  # جرب أول 3 فيديوهات
+            if download_media(video, video_path, 'video'):
+                return {'type': 'video', 'path': video_path}
     
     # محاولة الحصول على صورة
     img_path = f"{OUTPUT_DIR}/temp_image_{index}.jpg"
     images = search_pixabay(part, 'image')
     if images:
-        if download_media(images[0], img_path, 'image'):
-            return {'type': 'image', 'path': img_path}
+        for image in images[:3]:
+            if download_media(image, img_path, 'image'):
+                return {'type': 'image', 'path': img_path}
     
     # خلفية ملونة مع نص
     img_path = f"{OUTPUT_DIR}/fallback_{index}.jpg"
@@ -244,7 +263,7 @@ def create_clip(media, duration, text):
             img.save(temp_path, 'JPEG', quality=85)
             clip = ImageClip(temp_path).set_duration(duration)
         
-        # تأثير تكبير
+        # تأثير تكبير بطيء (Ken Burns)
         def resize_func(t):
             return 1.0 + 0.03 * (t / duration)
         clip = clip.resize(resize_func).set_position('center')
@@ -253,12 +272,11 @@ def create_clip(media, duration, text):
         
     except Exception as e:
         print(f"⚠️ خطأ في المقطع: {e}")
-        # خلفية سوداء
         return ColorClip(size=(VIDEO_WIDTH, VIDEO_HEIGHT), color=(0, 0, 0), duration=duration)
 
 
-def split_story(story, n=3):
-    """تقسيم القصة"""
+def split_story(story, n=6):
+    """تقسيم القصة إلى أجزاء"""
     sentences = re.split(r'[\.\?\!]\s*', story)
     sentences = [s.strip() for s in sentences if len(s.strip()) > 5]
     
@@ -270,7 +288,8 @@ def split_story(story, n=3):
     for i in range(n):
         start = i * per_part
         end = (i + 1) * per_part if i < n-1 else len(sentences)
-        parts.append('. '.join(sentences[start:end]) or sentences[0])
+        part = '. '.join(sentences[start:end])
+        parts.append(part if part else sentences[0])
     
     return parts
 
@@ -278,22 +297,44 @@ def split_story(story, n=3):
 async def main_async():
     try:
         print("="*60)
-        print("🚀 بدء توليد الفيديو")
+        print("🚀 بدء توليد فيديو عادي (حتى 15 دقيقة)")
         print("="*60)
         
         topic = pick_topic()
         print(f"📌 الموضوع: {topic}")
         
+        # توليد قصة طويلة
         story = generate_story(topic)
-        print(f"📝 القصة: {story[:100]}...")
+        print(f"📝 القصة: {story[:150]}...")
+        print(f"📝 طول القصة: {len(story)} حرف")
         
-        # الصوت
+        # توليد الصوت
         audio_path = f"{OUTPUT_DIR}/voice.mp3"
-        await generate_audio(story, audio_path)
+        audio_success = await generate_audio(story, audio_path)
+        
+        # تحديد مدة الصوت
+        audio_duration = MIN_DURATION
+        if os.path.exists(audio_path) and os.path.getsize(audio_path) > 1024:
+            try:
+                audio = AudioFileClip(audio_path)
+                audio_duration = min(MAX_DURATION, max(MIN_DURATION, audio.duration))
+                print(f"🎵 مدة الصوت: {audio_duration:.2f} ثانية")
+            except:
+                audio_duration = MIN_DURATION
+        else:
+            audio_duration = MIN_DURATION
+            print(f"🎵 مدة افتراضية: {audio_duration:.2f} ثانية")
         
         # تقسيم القصة
-        parts = split_story(story, 3)
+        num_parts = max(4, int(audio_duration / 8))  # كل 8 ثواني جزء
+        parts = split_story(story, min(num_parts, 10))  # حد أقصى 10 أجزاء
         print(f"📸 أجزاء: {len(parts)}")
+        
+        # حساب مدة كل جزء
+        per_part = max(5, audio_duration / len(parts))
+        total_duration = per_part * len(parts)
+        print(f"⏱️ كل جزء: {per_part:.2f} ثانية")
+        print(f"⏱️ المدة الإجمالية: {total_duration:.2f} ثانية")
         
         # الحصول على وسائط
         media_list = []
@@ -301,25 +342,8 @@ async def main_async():
             print(f"🎬 وسيط {i+1}/{len(parts)}...")
             media_list.append(get_media_for_part(part, i))
         
-        # بناء الفيديو
-        print("🎬 بناء الفيديو...")
-        
-        # مدة الصوت
-        audio = None
-        if os.path.exists(audio_path) and os.path.getsize(audio_path) > 1024:
-            try:
-                audio = AudioFileClip(audio_path)
-                total_duration = audio.duration
-                print(f"🎵 مدة الصوت: {total_duration:.2f} ثانية")
-            except:
-                total_duration = max(MIN_DURATION, len(parts) * 6)
-        else:
-            total_duration = max(MIN_DURATION, len(parts) * 6)
-        
-        per_part = max(5, total_duration / len(parts))
-        print(f"⏱️ كل جزء: {per_part:.2f} ثانية")
-        
         # إنشاء المقاطع
+        print("🎬 بناء الفيديو...")
         clips = []
         for i, (part, media) in enumerate(zip(parts, media_list)):
             print(f"🎬 مقطع {i+1}/{len(parts)}")
@@ -330,29 +354,34 @@ async def main_async():
             print("❌ لا توجد مقاطع")
             return False
         
-        # دمج
+        # دمج المقاطع
         video = concatenate_videoclips(clips, method="compose")
         
         # إضافة الصوت
-        if audio:
-            if audio.duration > video.duration:
-                audio = audio.subclip(0, video.duration)
-            elif audio.duration < video.duration:
-                from moviepy.audio.AudioClip import concatenate_audioclips
-                repeats = int(video.duration / audio.duration) + 1
-                audio = concatenate_audioclips([audio] * repeats)
-                audio = audio.subclip(0, video.duration)
-            video = video.set_audio(audio)
+        if os.path.exists(audio_path) and os.path.getsize(audio_path) > 1024:
+            try:
+                audio = AudioFileClip(audio_path)
+                if audio.duration > video.duration:
+                    audio = audio.subclip(0, video.duration)
+                elif audio.duration < video.duration:
+                    from moviepy.audio.AudioClip import concatenate_audioclips
+                    repeats = int(video.duration / audio.duration) + 1
+                    audio = concatenate_audioclips([audio] * repeats)
+                    audio = audio.subclip(0, video.duration)
+                video = video.set_audio(audio)
+            except:
+                pass
         
-        # حفظ
+        # حفظ الفيديو
         video_path = f"{OUTPUT_DIR}/final_video.mp4"
+        print("💾 حفظ الفيديو...")
         video.write_videofile(
             video_path,
             fps=FPS,
             codec="libx264",
-            audio_codec="aac" if audio else None,
+            audio_codec="aac",
             threads=2,
-            preset="fast",
+            preset="medium",
             verbose=False,
             logger=None
         )
@@ -361,10 +390,22 @@ async def main_async():
             size = os.path.getsize(video_path) / (1024 * 1024)
             print(f"✅ تم حفظ الفيديو: {video_path} ({size:.2f} MB)")
             
+            # عرض المدة الفعلية
+            try:
+                video_check = VideoFileClip(video_path)
+                actual_duration = video_check.duration
+                minutes = int(actual_duration // 60)
+                seconds = int(actual_duration % 60)
+                print(f"⏱️ المدة الفعلية: {minutes} دقيقة و {seconds} ثانية")
+                video_check.close()
+            except:
+                pass
+            
+            # حفظ البيانات
             with open(f"{OUTPUT_DIR}/title.txt", "w", encoding="utf-8") as f:
-                f.write(f"#shorts {topic}")
+                f.write(f"{topic} | قصة مذهلة")
             with open(f"{OUTPUT_DIR}/description.txt", "w", encoding="utf-8") as f:
-                f.write(story + "\n\n#shorts #قصة #حقائق")
+                f.write(story + "\n\n#قصة #حقائق #معلومات #ثقافة #تعليم")
             
             print("="*60)
             print("✅ تم إنشاء الفيديو بنجاح!")
@@ -374,6 +415,8 @@ async def main_async():
         
     except Exception as e:
         print(f"❌ خطأ: {e}")
+        import traceback
+        traceback.print_exc()
         return False
 
 
