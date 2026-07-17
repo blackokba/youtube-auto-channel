@@ -1,5 +1,7 @@
 import os
 import time
+import json
+from datetime import datetime
 import googleapiclient.discovery
 import googleapiclient.http
 from google.oauth2.credentials import Credentials
@@ -51,6 +53,25 @@ def get_authenticated_service(max_retries=3):
                 time.sleep(3)
     
     raise Exception("❌ تعذر المصادقة مع YouTube بعد عدة محاولات")
+
+
+def check_last_upload(hours_required=5):
+    """التحقق من آخر رفع لتجنب التكرار"""
+    log_file = "output/upload_log.json"
+    if not os.path.exists(log_file):
+        return False
+    
+    try:
+        with open(log_file, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            last_upload = datetime.fromisoformat(data["last_upload"])
+            hours_since = (datetime.now() - last_upload).total_seconds() / 3600
+            if hours_since < hours_required:
+                print(f"⏳ آخر رفع كان قبل {hours_since:.1f} ساعات، انتظر حتى {hours_required} ساعات")
+                return True
+    except:
+        pass
+    return False
 
 
 def upload_video(file_path, title, description, max_retries=3):
@@ -113,6 +134,15 @@ def upload_video(file_path, title, description, max_retries=3):
             print(f"🆔 Video ID: {response['id']}")
             print(f"🔗 الرابط: https://youtube.com/shorts/{response['id']}")
             print(f"📺 الرابط العادي: https://youtube.com/watch?v={response['id']}")
+            
+            # تسجيل الرفع
+            with open("output/upload_log.json", "w", encoding="utf-8") as f:
+                json.dump({
+                    "last_upload": datetime.now().isoformat(),
+                    "video_id": response['id'],
+                    "title": title
+                }, f, ensure_ascii=False, indent=2)
+            
             return response["id"]
             
         except Exception as e:
@@ -127,6 +157,11 @@ def upload_video(file_path, title, description, max_retries=3):
 def main():
     try:
         print("🚀 بدء عملية رفع الفيديو...")
+        
+        # التحقق من آخر رفع
+        if check_last_upload(5):  # 5 ساعات
+            print("⚠️ تم الرفع مؤخراً، تخطي")
+            return
         
         # قراءة البيانات
         try:
@@ -145,6 +180,11 @@ def main():
         
         print(f"📹 عنوان الفيديو: {title}")
         print(f"📝 طول الوصف: {len(description)} حرف")
+        
+        # التحقق من وجود الفيديو
+        if not os.path.exists("output/final_video.mp4"):
+            print("❌ ملف الفيديو غير موجود: output/final_video.mp4")
+            return
         
         # رفع الفيديو
         video_id = upload_video("output/final_video.mp4", title, description)
