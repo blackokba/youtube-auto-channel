@@ -1,91 +1,101 @@
 import os
 import time
 import json
+import sys
 from datetime import datetime
 import googleapiclient.discovery
 import googleapiclient.http
 from google.oauth2.credentials import Credentials
-from google.auth.exceptions import RefreshError
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 
 
-def get_authenticated_service(max_retries=3):
-    """إنشاء خدمة YouTube مع إعادة المحاولة"""
-    for attempt in range(max_retries):
-        try:
-            print(f"🔑 محاولة المصادقة {attempt+1}/{max_retries}")
-            
-            # محاولة القراءة من متغيرات البيئة
-            refresh_token = os.environ.get("YOUTUBE_REFRESH_TOKEN")
-            client_id = os.environ.get("YOUTUBE_CLIENT_ID")
-            client_secret = os.environ.get("YOUTUBE_CLIENT_SECRET")
-            
-            # إذا لم توجد في البيئة، حاول القراءة من ملف .env
-            if not all([refresh_token, client_id, client_secret]):
-                try:
-                    from dotenv import load_dotenv
-                    load_dotenv()
-                    refresh_token = os.environ.get("YOUTUBE_REFRESH_TOKEN")
-                    client_id = os.environ.get("YOUTUBE_CLIENT_ID")
-                    client_secret = os.environ.get("YOUTUBE_CLIENT_SECRET")
-                except ImportError:
-                    pass
-            
-            if not all([refresh_token, client_id, client_secret]):
-                raise ValueError("❌ متغيرات YouTube غير موجودة في البيئة")
-            
-            creds = Credentials(
-                None,
-                refresh_token=refresh_token,
-                client_id=client_id,
-                client_secret=client_secret,
-                token_uri="https://oauth2.googleapis.com/token",
-            )
-            
-            service = googleapiclient.discovery.build("youtube", "v3", credentials=creds)
-            print("✅ تم المصادقة بنجاح")
-            return service
-            
-        except Exception as e:
-            print(f"❌ فشل المصادقة (محاولة {attempt+1}): {e}")
-            if attempt < max_retries - 1:
-                time.sleep(3)
+def get_authenticated_service():
+    """إنشاء خدمة YouTube"""
+    print("🔑 جاري المصادقة مع YouTube...")
     
-    raise Exception("❌ تعذر المصادقة مع YouTube بعد عدة محاولات")
-
-
-def check_last_upload(hours_required=5):
-    """التحقق من آخر رفع لتجنب التكرار"""
-    log_file = "output/upload_log.json"
-    if not os.path.exists(log_file):
-        return False
+    # قراءة البيانات من المتغيرات
+    refresh_token = os.environ.get("YOUTUBE_REFRESH_TOKEN")
+    client_id = os.environ.get("YOUTUBE_CLIENT_ID")
+    client_secret = os.environ.get("YOUTUBE_CLIENT_SECRET")
     
+    # التحقق من وجود البيانات
+    if not refresh_token:
+        raise ValueError("❌ YOUTUBE_REFRESH_TOKEN غير موجود")
+    if not client_id:
+        raise ValueError("❌ YOUTUBE_CLIENT_ID غير موجود")
+    if not client_secret:
+        raise ValueError("❌ YOUTUBE_CLIENT_SECRET غير موجود")
+    
+    print(f"✅ Client ID: {client_id[:15]}...")
+    print(f"✅ Refresh Token: موجود")
+    
+    # إنشاء الاعتماديات
+    creds = Credentials(
+        None,
+        refresh_token=refresh_token,
+        client_id=client_id,
+        client_secret=client_secret,
+        token_uri="https://oauth2.googleapis.com/token",
+    )
+    
+    # إنشاء الخدمة
+    service = googleapiclient.discovery.build("youtube", "v3", credentials=creds)
+    print("✅ تم المصادقة بنجاح")
+    
+    # اختبار المصادقة
     try:
-        with open(log_file, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            last_upload = datetime.fromisoformat(data["last_upload"])
-            hours_since = (datetime.now() - last_upload).total_seconds() / 3600
-            if hours_since < hours_required:
-                print(f"⏳ آخر رفع كان قبل {hours_since:.1f} ساعات، انتظر حتى {hours_required} ساعات")
-                return True
-    except:
-        pass
-    return False
-
-
-def upload_video(file_path, title, description, max_retries=3):
-    """رفع الفيديو مع إعادة المحاولة"""
-    print(f"📤 بدء رفع الفيديو: {title}")
+        request = service.channels().list(part="snippet", mine=True)
+        response = request.execute()
+        if response.get("items"):
+            channel_name = response["items"][0]["snippet"]["title"]
+            print(f"✅ القناة: {channel_name}")
+        else:
+            print("⚠️ لم يتم العثور على قناة")
+    except Exception as e:
+        print(f"⚠️ تحذير: {e}")
     
+    return service
+
+
+def upload_video(file_path, title, description):
+    """رفع الفيديو إلى YouTube"""
+    
+    print("="*50)
+    print("📤 بدء رفع الفيديو")
+    print("="*50)
+    
+    # 1. التحقق من وجود الفيديو
+    if not os.path.exists(file_path):
+        print(f"❌ الملف غير موجود: {file_path}")
+        print("\n📂 الملفات الموجودة:")
+        if os.path.exists("output"):
+            for f in os.listdir("output"):
+                size = os.path.getsize(f"output/{f}") / 1024
+                print(f"  - {f} ({size:.1f} KB)")
+        else:
+            print("  - مجلد output غير موجود")
+        raise FileNotFoundError(f"الملف {file_path} غير موجود")
+    
+    # 2. معلومات الملف
+    file_size = os.path.getsize(file_path) / (1024 * 1024)
+    print(f"📁 حجم الملف: {file_size:.2f} MB")
+    
+    # 3. التحقق من حجم الملف
+    if file_size > 256:
+        print(f"⚠️ حجم الملف كبير جداً ({file_size:.2f} MB)، الحد الأقصى 256 MB")
+        raise ValueError("الملف كبير جداً")
+    
+    # 4. إنشاء الخدمة
     youtube = get_authenticated_service()
     
+    # 5. تحضير بيانات الفيديو
     body = {
         "snippet": {
             "title": title[:95] if title else "فيديو قصير",
-            "description": description[:5000] if description else "",
-            "tags": ["shorts", "حقائق", "معلومات", "ثقافة", "تعليم", "shortsarab"],
-            "categoryId": "24",  # Entertainment
+            "description": description[:5000] if description else "فيديو قصير",
+            "tags": ["shorts", "حقائق", "معلومات", "ثقافة", "تعليم"],
+            "categoryId": "22",  # People & Blogs
         },
         "status": {
             "privacyStatus": "public",
@@ -93,114 +103,95 @@ def upload_video(file_path, title, description, max_retries=3):
         },
     }
     
-    # التحقق من وجود الملف
-    if not os.path.exists(file_path):
-        raise FileNotFoundError(f"❌ الملف غير موجود: {file_path}")
+    print(f"📋 العنوان: {body['snippet']['title']}")
+    print(f"📋 الوصف: {body['snippet']['description'][:50]}...")
+    print(f"📋 الخصوصية: {body['status']['privacyStatus']}")
     
-    file_size = os.path.getsize(file_path) / (1024 * 1024)  # بالميجابايت
-    print(f"📁 حجم الملف: {file_size:.2f} MB")
-    
-    if file_size > 256:
-        print(f"⚠️ حجم الملف كبير ({file_size:.2f} MB)، قد يفشل الرفع")
+    # 6. رفع الفيديو
+    print("\n⏳ جاري الرفع...")
     
     media = googleapiclient.http.MediaFileUpload(
-        file_path, 
-        chunksize=10*1024*1024,  # 10MB لكل قطعة
-        resumable=True, 
+        file_path,
+        chunksize=10*1024*1024,  # 10MB
+        resumable=True,
         mimetype="video/mp4"
     )
     
     request = youtube.videos().insert(
-        part=",".join(body.keys()), 
-        body=body, 
+        part=",".join(body.keys()),
+        body=body,
         media_body=media
     )
     
-    for attempt in range(max_retries):
-        try:
-            print(f"🔄 محاولة الرفع {attempt+1}/{max_retries}")
-            response = None
-            last_progress = 0
-            
-            while response is None:
-                status, response = request.next_chunk()
-                if status:
-                    progress = int(status.progress() * 100)
-                    if progress > last_progress:
-                        print(f"📤 جاري الرفع: {progress}%")
-                        last_progress = progress
-            
-            print(f"✅ تم الرفع بنجاح!")
-            print(f"🆔 Video ID: {response['id']}")
-            print(f"🔗 الرابط: https://youtube.com/shorts/{response['id']}")
-            print(f"📺 الرابط العادي: https://youtube.com/watch?v={response['id']}")
-            
-            # تسجيل الرفع
-            with open("output/upload_log.json", "w", encoding="utf-8") as f:
-                json.dump({
-                    "last_upload": datetime.now().isoformat(),
-                    "video_id": response['id'],
-                    "title": title
-                }, f, ensure_ascii=False, indent=2)
-            
-            return response["id"]
-            
-        except Exception as e:
-            print(f"❌ فشل الرفع (محاولة {attempt+1}): {e}")
-            if attempt < max_retries - 1:
-                print("⏳ انتظار 10 ثواني قبل إعادة المحاولة...")
-                time.sleep(10)
+    # 7. متابعة الرفع
+    response = None
+    last_progress = 0
     
-    raise Exception("❌ تعذر رفع الفيديو بعد عدة محاولات")
+    while response is None:
+        status, response = request.next_chunk()
+        if status:
+            progress = int(status.progress() * 100)
+            if progress > last_progress:
+                print(f"📤 الرفع: {progress}%")
+                last_progress = progress
+    
+    # 8. النتيجة
+    print("\n" + "="*50)
+    print("✅ تم الرفع بنجاح!")
+    print(f"🆔 Video ID: {response['id']}")
+    print(f"🔗 الرابط: https://youtube.com/shorts/{response['id']}")
+    print("="*50)
+    
+    # 9. حفظ السجل
+    log_data = {
+        "last_upload": datetime.now().isoformat(),
+        "video_id": response["id"],
+        "title": title,
+        "url": f"https://youtube.com/shorts/{response['id']}"
+    }
+    
+    with open("output/upload_log.json", "w", encoding="utf-8") as f:
+        json.dump(log_data, f, ensure_ascii=False, indent=2)
+    
+    return response["id"]
 
 
 def main():
     try:
-        print("🚀 بدء عملية رفع الفيديو...")
+        print("🚀 بدء عملية رفع الفيديو")
+        print(f"📂 المجلد الحالي: {os.getcwd()}")
         
-        # التحقق من آخر رفع
-        if check_last_upload(5):  # 5 ساعات
-            print("⚠️ تم الرفع مؤخراً، تخطي")
-            return
-        
-        # قراءة البيانات
+        # قراءة العنوان
         try:
             with open("output/title.txt", "r", encoding="utf-8") as f:
                 title = f.read().strip()
-        except FileNotFoundError:
+        except:
             title = "فيديو قصير - حقائق مذهلة"
-            print("⚠️ ملف title.txt غير موجود، استخدام عنوان افتراضي")
+            print("⚠️ استخدام عنوان افتراضي")
         
+        # قراءة الوصف
         try:
             with open("output/description.txt", "r", encoding="utf-8") as f:
                 description = f.read().strip()
-        except FileNotFoundError:
+        except:
             description = "فيديو قصير عن حقائق مذهلة\n#shorts #حقائق #معلومات"
-            print("⚠️ ملف description.txt غير موجود، استخدام وصف افتراضي")
-        
-        print(f"📹 عنوان الفيديو: {title}")
-        print(f"📝 طول الوصف: {len(description)} حرف")
-        
-        # التحقق من وجود الفيديو
-        if not os.path.exists("output/final_video.mp4"):
-            print("❌ ملف الفيديو غير موجود: output/final_video.mp4")
-            return
+            print("⚠️ استخدام وصف افتراضي")
         
         # رفع الفيديو
-        video_id = upload_video("output/final_video.mp4", title, description)
+        video_path = "output/final_video.mp4"
+        video_id = upload_video(video_path, title, description)
         
-        # حفظ video_id
+        # حفظ الـ Video ID
         with open("output/video_id.txt", "w", encoding="utf-8") as f:
             f.write(video_id)
         
-        print("✅ اكتملت عملية الرفع بنجاح!")
-        return video_id
-            
+        print("\n✅ اكتملت العملية بنجاح!")
+        
     except Exception as e:
-        print(f"❌ خطأ في الرفع: {e}")
+        print(f"\n❌ خطأ: {e}")
         import traceback
         traceback.print_exc()
-        raise
+        sys.exit(1)
 
 
 if __name__ == "__main__":
