@@ -55,7 +55,7 @@ def upload_video(file_path, title, description):
         "snippet": {
             "title": title[:95] if title else "فيديو جديد",
             "description": description[:5000] if description else "",
-            "tags": ["شورتس", "حقائق", "معلومات", "قصة", "ثقافة"],
+            "tags": ["شورتس", "حقائق", "معلومات", "قصة", "كرتون", "رسوم_متحركة"],
             "categoryId": "22",
         },
         "status": {
