@@ -2,12 +2,14 @@ name: Daily YouTube Short
 
 on:
   schedule:
-    - cron: '0 18 * * *'
+    - cron: '0 */6 * * *'
   workflow_dispatch:
 
 jobs:
   create-and-upload:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -18,17 +20,37 @@ jobs:
           python-version: '3.11'
 
       - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
 
       - name: Install dependencies
         run: pip install -r requirements.txt
 
       - name: Generate video
-        run: python generate_video.py
+        id: generate
+        run: |
+          python generate_video.py
+          echo "status=$?" >> $GITHUB_OUTPUT
+        continue-on-error: true
+
+      - name: List output files
+        run: |
+          echo "📂 محتويات مجلد output:"
+          ls -la output/ || echo "مجلد output غير موجود"
 
       - name: Upload to YouTube
         env:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-        run: python upload_youtube.py
+        run: |
+          echo "🚀 بدء رفع الفيديو..."
+          python upload_youtube.py
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: output-files
+          path: output/
