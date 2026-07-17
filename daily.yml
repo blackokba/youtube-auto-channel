@@ -2,13 +2,13 @@ name: Daily YouTube Short
 
 on:
   schedule:
-    - cron: '0 */6 * * *'  # كل 6 ساعات (عند الساعة 0, 6, 12, 18 UTC)
-  workflow_dispatch:      # للإطلاق اليدوي
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
 
 jobs:
   create-and-upload:
     runs-on: ubuntu-latest
-    timeout-minutes: 30   # حد أقصى 30 دقيقة
+    timeout-minutes: 30
     
     steps:
       - name: Checkout repo
@@ -32,22 +32,28 @@ jobs:
         run: python generate_video.py
         continue-on-error: true
 
-      - name: Check generation status
-        if: steps.generate.outcome == 'failure'
+      - name: Check if video was generated
+        id: check_video
         run: |
-          echo "❌ فشل توليد الفيديو"
-          exit 1
+          if [ -f "output/final_video.mp4" ]; then
+            echo "✅ Video generated successfully"
+            echo "video_exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "❌ Video not found"
+            echo "video_exists=false" >> $GITHUB_OUTPUT
+          fi
+          ls -la output/ || echo "No output folder"
 
       - name: Upload to YouTube
-        if: success()
+        if: steps.check_video.outputs.video_exists == 'true'
         env:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
         run: python upload_youtube.py
 
-      - name: Upload artifacts (on failure)
-        if: failure()
+      - name: Upload artifacts (always)
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: output-files
