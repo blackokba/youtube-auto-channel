@@ -8,7 +8,7 @@ import asyncio
 from moviepy.editor import (
     VideoFileClip, ImageClip, concatenate_videoclips, 
     ColorClip, AudioFileClip, CompositeVideoClip,
-    vfx, TextClip, transitions
+    vfx, TextClip
 )
 from moviepy.audio.AudioClip import AudioClip
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageEnhance
@@ -22,7 +22,7 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 VIDEO_WIDTH = 1080
 VIDEO_HEIGHT = 1920
 FPS = 30
-MAX_DURATION = 58  # أقل من 60 ثانية لـ YouTube Shorts
+MAX_DURATION = 58
 MIN_DURATION = 15
 
 PIXABAY_API_KEY = "56737680-910ae18f96341e420dd4faaec"
@@ -50,41 +50,34 @@ def generate_story(topic):
     except:
         pass
     
-    return f"""هل تعلم أن {topic}؟ 
+    return f"""هل تعلم أن {topic}? 
     هذه حقيقة مذهلة ستغير نظرتك للعالم. 
     اكتشف المزيد من المعلومات المثيرة. 
     اشترك في القناة للمزيد من الحقائق المدهشة."""
 
 
-def generate_audio_clear(text, path):
-    """✅ توليد صوت واضح باستخدام gTTS"""
+def generate_audio_gtts(text, path):
+    """توليد صوت باستخدام gTTS"""
     try:
         print("🔊 توليد صوت واضح...")
         tts = gTTS(text=text, lang='ar', slow=False)
         tts.save(path)
         
         if os.path.exists(path) and os.path.getsize(path) > 1024:
-            # تحسين جودة الصوت (رفع التردد)
-            from moviepy.audio.io.AudioFileClip import AudioFileClip
-            audio = AudioFileClip(path)
-            audio = audio.set_fps(44100)
-            audio.write_audiofile(path, fps=44100, verbose=False, logger=None)
-            print(f"✅ تم توليد صوت واضح")
+            print(f"✅ تم توليد الصوت: {os.path.getsize(path) / 1024:.1f} KB")
             return True
     except Exception as e:
-        print(f"❌ فشل توليد الصوت: {e}")
+        print(f"❌ فشل gTTS: {e}")
     
     return False
 
 
 async def generate_audio(text, path):
-    """توليد الصوت بأفضل جودة"""
-    
-    # المحاولة 1: gTTS (أفضل جودة)
-    if generate_audio_clear(text, path):
+    """توليد الصوت"""
+    if generate_audio_gtts(text, path):
         return True
     
-    # المحاولة 2: Edge TTS
+    # محاولة Edge TTS
     try:
         import edge_tts
         print("🔊 محاولة Edge TTS...")
@@ -100,7 +93,7 @@ async def generate_audio(text, path):
 
 
 def enhance_image(image_path, output_path):
-    """✅ تحسين جودة الصورة"""
+    """تحسين جودة الصورة"""
     try:
         img = Image.open(image_path)
         
@@ -121,12 +114,11 @@ def enhance_image(image_path, output_path):
 
 
 def create_professional_background(text, color, output_path):
-    """✅ إنشاء خلفية احترافية مع نص"""
-    # تدرج لوني
+    """إنشاء خلفية احترافية مع نص"""
     img = Image.new('RGB', (VIDEO_WIDTH, VIDEO_HEIGHT), color=color)
     draw = ImageDraw.Draw(img)
     
-    # أشكال هندسية احترافية
+    # أشكال هندسية
     shapes = [
         (100, 100, 400, 400, (255, 255, 255, 20)),
         (600, 300, 900, 700, (255, 255, 255, 15)),
@@ -137,7 +129,7 @@ def create_professional_background(text, color, output_path):
     for x1, y1, x2, y2, fill_color in shapes:
         draw.ellipse([x1, y1, x2, y2], fill=fill_color)
     
-    # إضافة نص جميل
+    # إضافة نص
     try:
         font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 70)
     except:
@@ -155,7 +147,7 @@ def create_professional_background(text, color, output_path):
     if current_line:
         lines.append(' '.join(current_line))
     
-    # رسم النص في المنتصف
+    # رسم النص
     y_position = (VIDEO_HEIGHT - len(lines) * 80) // 2
     for line in lines:
         try:
@@ -165,7 +157,7 @@ def create_professional_background(text, color, output_path):
         except:
             x_position = 100
         
-        # ظل النص (تأثير ثلاثي الأبعاد)
+        # ظل النص
         for offset in [(3, 3), (2, 2), (1, 1)]:
             draw.text((x_position + offset[0], y_position + offset[1]), 
                      line, fill=(0, 0, 0, 128), font=font)
@@ -177,7 +169,7 @@ def create_professional_background(text, color, output_path):
 
 
 def search_pixabay_media(query, media_type='video'):
-    """✅ البحث في Pixabay"""
+    """البحث في Pixabay"""
     try:
         if media_type == 'video':
             url = "https://pixabay.com/api/videos/"
@@ -188,7 +180,7 @@ def search_pixabay_media(query, media_type='video'):
             "key": PIXABAY_API_KEY,
             "q": query[:40],
             "per_page": 5,
-            "orientation": "vertical"  # ✅ عمودي لـ Shorts
+            "orientation": "vertical"
         }
         
         response = requests.get(url, params=params, timeout=20)
@@ -233,21 +225,21 @@ def download_media(item, output_path, media_type='video'):
 
 
 def get_media_for_part(part, index):
-    """✅ الحصول على وسيط بجودة عالية"""
+    """الحصول على وسيط لكل جزء"""
     colors = [
         (41, 128, 185), (231, 76, 60), (46, 204, 113),
         (155, 89, 182), (241, 196, 15), (230, 126, 34),
         (52, 152, 219), (26, 188, 156), (142, 68, 173)
     ]
     
-    # 1. محاولة الحصول على فيديو
+    # 1. محاولة فيديو
     video_path = f"{OUTPUT_DIR}/temp_video_{index}.mp4"
     videos = search_pixabay_media(part, 'video')
     for video in videos:
         if download_media(video, video_path, 'video'):
             return {'type': 'video', 'path': video_path}
     
-    # 2. محاولة الحصول على صورة
+    # 2. محاولة صورة
     img_path = f"{OUTPUT_DIR}/temp_image_{index}.jpg"
     images = search_pixabay_media(part, 'image')
     for image in images:
@@ -264,12 +256,11 @@ def get_media_for_part(part, index):
 
 
 def create_clip_professional(media, duration, text):
-    """✅ إنشاء مقطع احترافي"""
+    """إنشاء مقطع احترافي"""
     try:
         if media['type'] == 'video':
             clip = VideoFileClip(media['path'])
             
-            # اختيار أفضل جزء من الفيديو
             if clip.duration > duration:
                 start = random.uniform(0, max(0, clip.duration - duration))
                 clip = clip.subclip(start, start + duration)
@@ -281,11 +272,11 @@ def create_clip_professional(media, duration, text):
             
             clip = clip.resize((VIDEO_WIDTH, VIDEO_HEIGHT))
             
-        else:  # image
+        else:
             clip = ImageClip(media['path']).set_duration(duration)
             clip = clip.resize((VIDEO_WIDTH, VIDEO_HEIGHT))
         
-        # ✅ تأثير Ken Burns احترافي (تكبير/تصغير)
+        # ✅ تأثير Ken Burns
         def zoom_effect(t):
             if t < duration * 0.3:
                 return 1.0 + 0.05 * (t / (duration * 0.3))
@@ -296,7 +287,7 @@ def create_clip_professional(media, duration, text):
         
         clip = clip.resize(zoom_effect).set_position('center')
         
-        # ✅ إضافة تأثيرات بصرية
+        # ✅ تأثيرات Fade
         clip = clip.fx(vfx.fadein, 0.5).fx(vfx.fadeout, 0.5)
         
         return clip
@@ -307,7 +298,7 @@ def create_clip_professional(media, duration, text):
 
 
 def add_text_overlay(clip, text, duration):
-    """✅ إضافة نص احترافي على الفيديو"""
+    """إضافة نص على الفيديو"""
     try:
         # تقسيم النص
         words = text.split()
@@ -323,7 +314,7 @@ def add_text_overlay(clip, text, duration):
         
         display_text = '\n'.join(lines)
         
-        # ✅ نص جميل مع خلفية شفافة
+        # ✅ نص مع خلفية
         txt_clip = TextClip(
             display_text,
             fontsize=55,
@@ -335,7 +326,7 @@ def add_text_overlay(clip, text, duration):
             size=(VIDEO_WIDTH - 80, None)
         ).set_duration(duration)
         
-        # خلفية شفافة تحت النص
+        # خلفية شفافة
         bg_clip = ColorClip(
             size=(VIDEO_WIDTH - 40, txt_clip.h + 60),
             color=(0, 0, 0),
@@ -357,7 +348,7 @@ def add_text_overlay(clip, text, duration):
 
 
 def split_story(story, n=4):
-    """تقسيم القصة لـ Shorts"""
+    """تقسيم القصة"""
     sentences = re.split(r'[\.\?\!]\s*', story)
     sentences = [s.strip() for s in sentences if len(s.strip()) > 5]
     
@@ -387,11 +378,11 @@ async def main_async():
         story = generate_story(topic)
         print(f"📝 القصة: {story[:100]}...")
         
-        # ✅ توليد صوت واضح
+        # ✅ توليد صوت
         audio_path = f"{OUTPUT_DIR}/voice.mp3"
         audio_success = await generate_audio(story, audio_path)
         
-        # تحديد مدة الصوت
+        # مدة الصوت
         audio_duration = MIN_DURATION
         if os.path.exists(audio_path) and os.path.getsize(audio_path) > 1024:
             try:
@@ -426,7 +417,6 @@ async def main_async():
         for i, (part, media) in enumerate(zip(parts, media_list)):
             print(f"🎬 مقطع {i+1}/{len(parts)}")
             clip = create_clip_professional(media, per_part, part)
-            # ✅ إضافة نص على المقطع
             clip = add_text_overlay(clip, part, per_part)
             clips.append(clip)
         
@@ -434,8 +424,7 @@ async def main_async():
             print("❌ لا توجد مقاطع")
             return False
         
-        # دمج المقاطع مع انتقالات
-        from moviepy.video.compositing.transitions import crossfadein
+        # دمج المقاطع
         video = concatenate_videoclips(clips, method="compose")
         
         # إضافة الصوت
@@ -445,7 +434,6 @@ async def main_async():
                 if audio.duration > video.duration:
                     audio = audio.subclip(0, video.duration)
                 elif audio.duration < video.duration:
-                    # تكرار الصوت إذا كان قصيراً
                     from moviepy.audio.AudioClip import concatenate_audioclips
                     repeats = int(video.duration / audio.duration) + 1
                     audio = concatenate_audioclips([audio] * repeats)
@@ -471,17 +459,6 @@ async def main_async():
         if os.path.exists(video_path) and os.path.getsize(video_path) > 1024:
             size = os.path.getsize(video_path) / (1024 * 1024)
             print(f"✅ تم حفظ الفيديو: {video_path} ({size:.2f} MB)")
-            
-            # التحقق من المدة
-            try:
-                check = VideoFileClip(video_path)
-                actual_duration = check.duration
-                print(f"⏱️ المدة الفعلية: {actual_duration:.2f} ثانية")
-                if actual_duration > 60:
-                    print(f"⚠️ تحذير: الفيديو أطول من 60 ثانية ({actual_duration:.2f})")
-                check.close()
-            except:
-                pass
             
             # حفظ البيانات
             with open(f"{OUTPUT_DIR}/title.txt", "w", encoding="utf-8") as f:
