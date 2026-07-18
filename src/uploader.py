@@ -20,7 +20,6 @@ class YouTubeUploader:
             print("⚠️ بيانات YouTube غير مكتملة")
 
     def get_authenticated_service(self):
-        """إنشاء خدمة YouTube"""
         if not all([self.client_id, self.client_secret, self.refresh_token]):
             raise ValueError("❌ بيانات YouTube غير مكتملة")
         
@@ -35,7 +34,6 @@ class YouTubeUploader:
         return googleapiclient.discovery.build("youtube", "v3", credentials=creds)
 
     def upload_video(self, video_path, title, description):
-        """رفع الفيديو إلى YouTube"""
         try:
             print("="*50)
             print("📤 رفع الفيديو إلى YouTube")
