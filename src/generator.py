@@ -18,7 +18,7 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 VIDEO_WIDTH = 1080
 VIDEO_HEIGHT = 1920
 FPS = 24
-TARGET_DURATION = 30  # ✅ 30 ثانية
+TARGET_DURATION = 30
 
 
 class VideoGenerator:
@@ -26,7 +26,6 @@ class VideoGenerator:
         self.pexels_api_key = os.environ.get("PEXELS_API_KEY") or os.environ.get("PEXELS_API")
         print("✅ بدء تشغيل مولد الفيديو")
 
-    # ========== القصة (مضمونة) ==========
     def generate_story(self, topic):
         """توليد قصة طويلة كافية لـ 30 ثانية"""
         stories = {
@@ -53,9 +52,8 @@ class VideoGenerator:
         
         return f"هل تعلم أن {topic}؟ هذه حقيقة مذهلة تستحق الاكتشاف. تابع الفيديو لتعرف المزيد من التفاصيل المثيرة حول هذا الموضوع الرائع. إنه عالم مليء بالأسرار والعجائب."
 
-    # ========== الصوت (مضمون) ==========
     async def generate_audio_edge(self, text, path):
-        """توليد صوت باستخدام Edge-TTS (طبيعي)"""
+        """توليد صوت باستخدام Edge-TTS"""
         try:
             print("🔊 محاولة توليد صوت طبيعي...")
             voice = "ar-SA-HamedNeural"
@@ -70,7 +68,7 @@ class VideoGenerator:
         return False
 
     def generate_audio_gtts(self, text, path):
-        """توليد صوت باستخدام gTTS (بديل مضمون)"""
+        """توليد صوت باستخدام gTTS"""
         try:
             print("🔊 توليد الصوت (gTTS)...")
             tts = gTTS(text=text, lang='ar', slow=False)
@@ -84,8 +82,7 @@ class VideoGenerator:
         return False
 
     def generate_audio(self, text, path):
-        """توليد الصوت (يحاول Edge-TTS أولاً، ثم gTTS)"""
-        # محاولة Edge-TTS
+        """توليد الصوت"""
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         try:
@@ -94,10 +91,8 @@ class VideoGenerator:
         finally:
             loop.close()
         
-        # إذا فشل، استخدم gTTS
         return self.generate_audio_gtts(text, path)
 
-    # ========== الصور ==========
     def search_pexels(self, query):
         """البحث عن صور من Pexels"""
         if not self.pexels_api_key:
@@ -134,7 +129,6 @@ class VideoGenerator:
         img = Image.new('RGB', (VIDEO_WIDTH, VIDEO_HEIGHT), color=color)
         draw = ImageDraw.Draw(img)
         
-        # دوائر زخرفية
         for _ in range(4):
             x = random.randint(100, VIDEO_WIDTH-100)
             y = random.randint(100, VIDEO_HEIGHT-100)
@@ -146,7 +140,6 @@ class VideoGenerator:
         except:
             font = ImageFont.load_default()
         
-        # تقسيم النص
         words = text.split()
         lines = []
         current = []
@@ -175,7 +168,7 @@ class VideoGenerator:
         return output_path
 
     def generate_images(self, topic, num_images=4):
-        """توليد الصور (مع صور من Pexels أو خلفيات)"""
+        """توليد الصور"""
         image_paths = []
         colors = [
             (41, 128, 185), (231, 76, 60), (46, 204, 113),
@@ -183,14 +176,12 @@ class VideoGenerator:
             (52, 152, 219), (26, 188, 156)
         ]
         
-        # تقسيم الموضوع إلى أجزاء
         parts = self.split_text(topic, num_images)
         
         for i in range(num_images):
             img_path = f"{OUTPUT_DIR}/img_{i}.jpg"
             success = False
             
-            # محاولة تحميل صورة من Pexels
             photos = self.search_pexels(topic)
             if photos and i < len(photos):
                 photo = photos[i]
@@ -206,7 +197,6 @@ class VideoGenerator:
                     except:
                         pass
             
-            # إذا فشل، استخدم خلفية ملونة
             if not success:
                 print(f"🎨 خلفية ملونة {i+1}")
                 color = colors[i % len(colors)]
@@ -253,7 +243,6 @@ class VideoGenerator:
             if not image_paths:
                 return False
             
-            # تحميل الصوت
             audio = None
             if os.path.exists(audio_path) and os.path.getsize(audio_path) > 1024:
                 try:
@@ -266,16 +255,13 @@ class VideoGenerator:
                 total_duration = TARGET_DURATION
                 print("⚠️ صوت غير موجود، استخدام مدة افتراضية")
             
-            # ✅ تأكد من أن المدة كافية
             if total_duration < 15:
                 total_duration = 30
                 print(f"⚠️ زيادة المدة إلى {total_duration} ثانية")
             
-            # توزيع الوقت
             per_image = max(5, total_duration / len(image_paths))
             print(f"⏱️ كل صورة: {per_image:.2f} ثانية")
             
-            # إنشاء المقاطع
             clips = []
             for i, path in enumerate(image_paths):
                 print(f"🎬 مقطع {i+1}/{len(image_paths)}")
@@ -287,7 +273,6 @@ class VideoGenerator:
             
             video = concatenate_videoclips(clips, method="compose")
             
-            # إضافة الصوت
             if audio:
                 if audio.duration > video.duration:
                     audio = audio.subclip(0, video.duration)
@@ -298,7 +283,6 @@ class VideoGenerator:
                     audio = audio.subclip(0, video.duration)
                 video = video.set_audio(audio)
             
-            # حفظ الفيديو
             print("💾 حفظ الفيديو...")
             video.write_videofile(
                 output_path,
@@ -313,17 +297,6 @@ class VideoGenerator:
             
             if os.path.exists(output_path) and os.path.getsize(output_path) > 1024:
                 size = os.path.getsize(output_path) / (1024 * 1024)
-                # التحقق من المدة
-                try:
-                    check = AudioFileClip(output_path)
-                    duration = check.duration
-                    check.close()
-                    print(f"⏱️ المدة النهائية: {duration:.2f} ثانية")
-                    if duration < 15:
-                        print("⚠️ تحذير: الفيديو قصير جداً!")
-                except:
-                    pass
-                
                 print(f"✅ تم حفظ الفيديو: {output_path} ({size:.2f} MB)")
                 return True
             
@@ -338,23 +311,19 @@ class VideoGenerator:
         try:
             print(f"🎬 بدء توليد فيديو عن: {topic}")
             
-            # 1. توليد القصة (مضمونة)
             story = self.generate_story(topic)
             print(f"📝 القصة: {story[:100]}...")
             print(f"📝 طول القصة: {len(story)} حرف")
             
-            # 2. توليد الصوت (Edge-TTS أو gTTS)
             audio_path = f"{OUTPUT_DIR}/voice.mp3"
             self.generate_audio(story, audio_path)
             
-            # 3. توليد الصور
             image_paths = self.generate_images(topic, 4)
             print(f"🖼️ تم توليد {len(image_paths)} صورة")
             
             if not image_paths:
                 return None
             
-            # 4. بناء الفيديو
             video_path = f"{OUTPUT_DIR}/final_video.mp4"
             success = self.build_video(image_paths, audio_path, video_path)
             
