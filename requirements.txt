@@ -17,3 +17,8 @@ schedule==1.2.1
 # Optional: only used if GEMINI_API_KEY is set, generator.py falls back
 # gracefully if this isn't installed
 google-generativeai==0.3.2
+# Used for live trending-topic discovery (src/topic_finder.py). Best-effort:
+# if this fails or a language/country isn't supported, the pipeline falls
+# back to AI brainstorming, then the static topics.txt list.
+pytrends==4.9.2
+

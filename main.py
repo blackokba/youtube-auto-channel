@@ -20,44 +20,50 @@ TOPICS_FILE = os.path.join(Config.BASE_DIR, "topics.txt")
 
 
 def load_topics():
-    """Load topics from file"""
+    """Load the static fallback topics from file (used only when live trends
+    and AI brainstorming both come up empty)"""
     try:
         with open(TOPICS_FILE, "r", encoding="utf-8") as f:
             topics = [line.strip() for line in f if line.strip()]
-        Logger.info(f"Loaded {len(topics)} topics")
+        Logger.info(f"Loaded {len(topics)} fallback topics")
         return topics
     except Exception as e:
         Logger.error(f"Error loading topics: {e}")
         return ["حقيقة غريبة عن جسم الإنسان"]
 
 
-def get_next_topic():
-    """Get next topic, avoiding duplicates"""
-    all_topics = load_topics()
-    used_topics = []
+def pick_language():
+    return random.choice(Config.LANGUAGES)
 
+
+def get_next_topic(language):
+    """Find a topic for `language` via the trending-topic finder (live
+    Google Trends -> AI brainstorm -> static list), avoiding repeats within
+    that language."""
+    from src.topic_finder import find_topic
+
+    all_used = []
     if os.path.exists(USED_TOPICS_FILE):
         try:
             with open(USED_TOPICS_FILE, "r", encoding="utf-8") as f:
-                used_topics = json.load(f)
+                all_used = json.load(f)
         except Exception:
             pass
 
-    available = [t for t in all_topics if t not in used_topics]
-    if not available:
-        used_topics = []
-        available = all_topics
+    prefix = f"{language}:"
+    used_for_lang = [t[len(prefix):] for t in all_used if t.startswith(prefix)]
 
-    chosen = random.choice(available)
-    used_topics.append(chosen)
+    static_topics = load_topics()
+    topic = find_topic(language, static_topics, used_for_lang)
 
+    all_used.append(f"{prefix}{topic}")
     with open(USED_TOPICS_FILE, "w", encoding="utf-8") as f:
-        json.dump(used_topics, f, ensure_ascii=False, indent=2)
+        json.dump(all_used, f, ensure_ascii=False, indent=2)
 
-    return chosen
+    return topic
 
 
-def record_upload(video_id, title, topic):
+def record_upload(video_id, title, topic, language):
     """Append a successful upload to the history file used by --stats"""
     history = []
     if os.path.exists(UPLOADED_VIDEOS_FILE):
@@ -71,6 +77,7 @@ def record_upload(video_id, title, topic):
         "video_id": video_id,
         "title": title,
         "topic": topic,
+        "language": language,
         "url": f"https://youtube.com/shorts/{video_id}",
         "uploaded_at": datetime.now().isoformat(),
     })
@@ -79,20 +86,23 @@ def record_upload(video_id, title, topic):
         json.dump(history, f, ensure_ascii=False, indent=2)
 
 
-def generate_and_upload_video(topic=None):
+def generate_and_upload_video(topic=None, language=None):
     """Generate and upload a video"""
     try:
         Logger.info("=" * 60)
         Logger.info("🎬 Starting Video Generation")
         Logger.info("=" * 60)
 
-        if not topic:
-            topic = get_next_topic()
+        if not language:
+            language = pick_language()
 
-        Logger.info(f"Topic: {topic}")
+        if not topic:
+            topic = get_next_topic(language)
+
+        Logger.info(f"Topic: {topic} [{language}]")
 
         generator = VideoGenerator()
-        video_data = generator.generate_video(topic)
+        video_data = generator.generate_video(topic, language)
 
         if not video_data:
             Logger.error("Video generation failed")
@@ -113,7 +123,7 @@ def generate_and_upload_video(topic=None):
             if video_id:
                 url = f"https://youtube.com/shorts/{video_id}"
                 Logger.success(f"Video uploaded successfully! {url}")
-                record_upload(video_id, video_data.get("title", topic), topic)
+                record_upload(video_id, video_data.get("title", topic), topic, language)
                 send_discord_notification(f"New video uploaded: {url}")
                 return True
             else:
@@ -216,7 +226,7 @@ def show_stats():
 
 
 def print_usage():
-    print("Usage: python main.py [--once] [--topic 'topic name'] [--schedule] "
+    print("Usage: python main.py [--once] [--topic 'topic name' [--lang en]] [--schedule] "
           "[--config] [--test] [--stats] [--list-topics]")
 
 
@@ -229,9 +239,16 @@ if __name__ == "__main__":
         sys.exit(0 if success else 1)
 
     elif args[0] == "--topic" and len(args) > 1:
-        topic = " ".join(args[1:])
-        Logger.info(f"Generating video for: {topic}")
-        success = generate_and_upload_video(topic)
+        rest = args[1:]
+        language = None
+        if "--lang" in rest:
+            idx = rest.index("--lang")
+            if idx + 1 < len(rest):
+                language = rest[idx + 1]
+            rest = rest[:idx] + rest[idx + 2:]
+        topic = " ".join(rest)
+        Logger.info(f"Generating video for: {topic}" + (f" [{language}]" if language else ""))
+        success = generate_and_upload_video(topic, language)
         sys.exit(0 if success else 1)
 
     elif args[0] == "--schedule":

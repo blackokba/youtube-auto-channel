@@ -5,10 +5,11 @@ A fully autonomous AI-powered YouTube automation system that generates, produces
 
 ## ✨ Features
 
-✅ **AI Story Generation** - Uses Google Gemini API to create engaging stories
-✅ **Multi-language Support** - Arabic, English, Spanish, French, German, Portuguese, Italian, Japanese, Chinese
-✅ **Automatic Image Search** - Fetches relevant images from Pexels
-✅ **Natural Voice** - Text-to-speech with Edge-TTS and gTTS
+✅ **AI Story Generation** - Uses Google Gemini API to create engaging stories (falls back to built-in stories if no key is set)
+✅ **Multi-language, automatically** - Each run picks a random language from `LANGUAGES` in `.env` and generates the voice, script, and hashtags in that language
+✅ **Trending Topic Discovery** - Pulls live Google Trends data per language, shapes it into a facts/trivia topic with AI, and falls back to AI-brainstormed or static topics if trends aren't available
+✅ **Automatic Image Search** - Fetches relevant images from Pexels (falls back to generated backgrounds)
+✅ **Natural Voice** - Text-to-speech with Edge-TTS and gTTS, voice selected per language
 ✅ **Video Generation** - Combines images, text overlays, and audio into YouTube Shorts
 ✅ **Auto Upload** - Automatically uploads to YouTube
 ✅ **Scheduling** - Schedule videos to generate/upload at regular intervals
@@ -93,8 +94,8 @@ DISCORD_WEBHOOK_URL=your_webhook_url
 Edit `.env` file to customize:
 
 ```ini
-# Language and content
-LANGUAGE=ar  # ar, en, es, fr, de, etc.
+# Languages to rotate through - one is picked at random each run
+LANGUAGES=ar,en,fr
 
 # Video settings
 VIDEO_QUALITY=high  # low, medium, high
@@ -166,6 +167,7 @@ youtube-auto-channel/
 │   ├── uploader.py       # YouTube upload
 │   ├── scheduler.py      # Scheduling system
 │   ├── notifications.py  # Notifications
+│   ├── topic_finder.py    # Live trending-topic discovery (Trends -> AI -> static)
 │   └── gemini_integration.py  # Gemini AI
 ├── output/               # Generated videos
 ├── logs/                 # Log files
@@ -174,14 +176,15 @@ youtube-auto-channel/
 
 ## 🤖 How It Works
 
-1. **Topic Selection** - Picks a random topic from `topics.txt`
-2. **Story Generation** - Uses Gemini API to create engaging story
-3. **Image Search** - Searches Pexels for relevant images
-4. **Audio Generation** - Converts story to speech using Edge-TTS
-5. **Video Creation** - Combines images with audio and text
-6. **Upload** - Automatically uploads to YouTube Shorts
-7. **Notifications** - Sends updates to Discord
-8. **Scheduling** - Repeats process at scheduled intervals
+1. **Language Selection** - Randomly picks one language from `LANGUAGES` in `.env` for this run
+2. **Topic Discovery** - Pulls a live trending search for that language from Google Trends, shapes it into a facts/trivia topic with AI; falls back to an AI-brainstormed topic, then the static `topics.txt` list, if trends aren't available
+3. **Story Generation** - Uses Gemini API to create an engaging script in the chosen language (falls back to built-in templates)
+4. **Image Search** - Searches Pexels for relevant images
+5. **Audio Generation** - Converts the script to speech using a language-matched Edge-TTS voice
+6. **Video Creation** - Combines images with audio and text
+7. **Upload** - Automatically uploads to YouTube Shorts with language-appropriate hashtags
+8. **Notifications** - Sends updates to Discord
+9. **Scheduling** - Repeats the whole process at scheduled intervals
 
 ## 📈 Logging and Monitoring
 
