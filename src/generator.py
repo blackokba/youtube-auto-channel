@@ -1,0 +1,301 @@
+import os
+import random
+import re
+import requests
+import time
+from datetime import datetime
+from moviepy.editor import (
+    ImageClip, concatenate_videoclips, 
+    ColorClip, AudioFileClip, CompositeVideoClip
+)
+from PIL import Image, ImageDraw, ImageFont
+import numpy as np
+from gtts import gTTS
+import google.generativeai as genai
+
+OUTPUT_DIR = "output"
+os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+VIDEO_WIDTH = 1080
+VIDEO_HEIGHT = 1920
+FPS = 24
+
+
+class VideoGenerator:
+    def __init__(self):
+        self.gemini_api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GIMINI_API")
+        self.pexels_api_key = os.environ.get("PEXELS_API_KEY") or os.environ.get("PEXELS_API")
+        
+        if self.gemini_api_key:
+            genai.configure(api_key=self.gemini_api_key)
+            self.model = genai.GenerativeModel("gemini-2.0-flash-exp")
+            print("✅ Gemini API متاحة")
+        else:
+            self.model = None
+            print("⚠️ Gemini API غير متاحة، استخدام نصوص افتراضية")
+
+    def generate_story(self, topic):
+        """توليد قصة باستخدام Gemini"""
+        if self.model:
+            try:
+                prompt = f"اكتب قصة قصيرة جداً (4-5 جمل) بالعربية عن: {topic}. اجعل القصة مثيرة ومفيدة."
+                response = self.model.generate_content(prompt)
+                story = response.text.strip()
+                if len(story) > 50:
+                    return story
+            except Exception as e:
+                print(f"❌ فشل Gemini: {e}")
+        
+        return f"هل تعلم أن {topic}? هذه حقيقة مذهلة ستغير نظرتك للعالم. اكتشف المزيد من المعلومات المثيرة. اشترك في القناة للمزيد من الحقائق المدهشة."
+
+    def generate_audio(self, text, path):
+        """توليد الصوت"""
+        try:
+            print("🔊 توليد الصوت...")
+            tts = gTTS(text=text, lang='ar', slow=False)
+            tts.save(path)
+            if os.path.exists(path) and os.path.getsize(path) > 1024:
+                print("✅ تم توليد الصوت")
+                return True
+        except Exception as e:
+            print(f"❌ فشل توليد الصوت: {e}")
+        return False
+
+    def search_pexels(self, query):
+        """البحث عن صور من Pexels"""
+        if not self.pexels_api_key:
+            return []
+        
+        try:
+            url = "https://api.pexels.com/v1/search"
+            headers = {"Authorization": self.pexels_api_key}
+            params = {"query": query, "per_page": 5, "orientation": "portrait"}
+            
+            response = requests.get(url, headers=headers, params=params, timeout=20)
+            if response.status_code == 200:
+                data = response.json()
+                return data.get("photos", [])
+        except Exception as e:
+            print(f"⚠️ فشل البحث في Pexels: {e}")
+        
+        return []
+
+    def download_image(self, url, path):
+        """تحميل صورة"""
+        try:
+            response = requests.get(url, timeout=30)
+            if response.status_code == 200:
+                with open(path, 'wb') as f:
+                    f.write(response.content)
+                return True
+        except:
+            pass
+        return False
+
+    def create_colored_background(self, text, color, output_path):
+        """إنشاء خلفية ملونة مع نص"""
+        img = Image.new('RGB', (VIDEO_WIDTH, VIDEO_HEIGHT), color=color)
+        draw = ImageDraw.Draw(img)
+        
+        for _ in range(3):
+            x = random.randint(100, VIDEO_WIDTH-100)
+            y = random.randint(100, VIDEO_HEIGHT-100)
+            r = random.randint(100, 400)
+            draw.ellipse([x-r, y-r, x+r, y+r], fill=(255, 255, 255, 30))
+        
+        try:
+            font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 60)
+        except:
+            font = ImageFont.load_default()
+        
+        words = text.split()
+        lines = []
+        current = []
+        for w in words:
+            current.append(w)
+            if len(' '.join(current)) > 10:
+                lines.append(' '.join(current))
+                current = []
+        if current:
+            lines.append(' '.join(current))
+        
+        y_pos = (VIDEO_HEIGHT - len(lines) * 80) // 2
+        for line in lines:
+            try:
+                bbox = draw.textbbox((0, 0), line, font=font)
+                text_width = bbox[2] - bbox[0]
+                x_pos = (VIDEO_WIDTH - text_width) // 2
+            except:
+                x_pos = 100
+            
+            draw.text((x_pos+3, y_pos+3), line, fill=(0, 0, 0), font=font)
+            draw.text((x_pos, y_pos), line, fill=(255, 255, 255), font=font)
+            y_pos += 80
+        
+        img.save(output_path, 'JPEG', quality=90)
+        return output_path
+
+    def generate_images(self, topic, num_images=4):
+        """توليد الصور"""
+        image_paths = []
+        colors = [
+            (41, 128, 185), (231, 76, 60), (46, 204, 113),
+            (155, 89, 182), (241, 196, 15), (230, 126, 34)
+        ]
+        
+        parts = self.split_text(topic, num_images)
+        
+        for i in range(num_images):
+            img_path = f"{OUTPUT_DIR}/img_{i}.jpg"
+            success = False
+            
+            photos = self.search_pexels(topic)
+            if photos and i < len(photos):
+                photo = photos[i]
+                url = photo.get("src", {}).get("large")
+                if url and self.download_image(url, img_path):
+                    try:
+                        img = Image.open(img_path)
+                        img = img.resize((VIDEO_WIDTH, VIDEO_HEIGHT), Image.Resampling.LANCZOS)
+                        img.save(img_path, 'JPEG', quality=85)
+                        image_paths.append(img_path)
+                        print(f"✅ صورة {i+1} من Pexels")
+                        success = True
+                    except:
+                        pass
+            
+            if not success:
+                print(f"🎨 خلفية ملونة {i+1}")
+                color = colors[i % len(colors)]
+                text = parts[i] if i < len(parts) else topic
+                self.create_colored_background(text, color, img_path)
+                image_paths.append(img_path)
+                print(f"✅ خلفية ملونة {i+1}")
+        
+        return image_paths
+
+    def split_text(self, text, n=4):
+        """تقسيم النص"""
+        sentences = re.split(r'[\.\?\!]\s*', text)
+        sentences = [s.strip() for s in sentences if len(s.strip()) > 5]
+        
+        while len(sentences) < n:
+            sentences.append(sentences[0] if sentences else text)
+        
+        parts = []
+        per = max(1, len(sentences) // n)
+        for i in range(n):
+            start = i * per
+            end = (i + 1) * per if i < n-1 else len(sentences)
+            parts.append('. '.join(sentences[start:end]) or sentences[0])
+        
+        return parts
+
+    def create_clip(self, image_path, duration):
+        """إنشاء مقطع فيديو"""
+        try:
+            img = Image.open(image_path)
+            img = img.resize((VIDEO_WIDTH, VIDEO_HEIGHT), Image.Resampling.LANCZOS)
+            temp = image_path.replace('.jpg', '_r.jpg')
+            img.save(temp, 'JPEG', quality=85)
+            return ImageClip(temp).set_duration(duration)
+        except:
+            return ColorClip(size=(VIDEO_WIDTH, VIDEO_HEIGHT), color=(0, 0, 0), duration=duration)
+
+    def build_video(self, image_paths, audio_path, output_path):
+        """بناء الفيديو النهائي"""
+        try:
+            print("🎬 بناء الفيديو...")
+            
+            if not image_paths:
+                return False
+            
+            audio = None
+            if os.path.exists(audio_path) and os.path.getsize(audio_path) > 1024:
+                try:
+                    audio = AudioFileClip(audio_path)
+                    total_duration = audio.duration
+                    print(f"🎵 مدة الصوت: {total_duration:.2f} ثانية")
+                except:
+                    total_duration = 30
+            else:
+                total_duration = 30
+                print("⚠️ صوت غير موجود، استخدام مدة افتراضية")
+            
+            per_image = max(4, total_duration / len(image_paths))
+            print(f"⏱️ كل صورة: {per_image:.2f} ثانية")
+            
+            clips = []
+            for i, path in enumerate(image_paths):
+                print(f"🎬 مقطع {i+1}/{len(image_paths)}")
+                clip = self.create_clip(path, per_image)
+                clips.append(clip)
+            
+            if not clips:
+                return False
+            
+            video = concatenate_videoclips(clips, method="compose")
+            
+            if audio:
+                if audio.duration > video.duration:
+                    audio = audio.subclip(0, video.duration)
+                elif audio.duration < video.duration:
+                    from moviepy.audio.AudioClip import concatenate_audioclips
+                    repeats = int(video.duration / audio.duration) + 1
+                    audio = concatenate_audioclips([audio] * repeats)
+                    audio = audio.subclip(0, video.duration)
+                video = video.set_audio(audio)
+            
+            print("💾 حفظ الفيديو...")
+            video.write_videofile(
+                output_path,
+                fps=FPS,
+                codec="libx264",
+                audio_codec="aac" if audio else None,
+                threads=2,
+                preset="fast",
+                verbose=False,
+                logger=None
+            )
+            
+            if os.path.exists(output_path) and os.path.getsize(output_path) > 1024:
+                print(f"✅ تم حفظ الفيديو")
+                return True
+            return False
+            
+        except Exception as e:
+            print(f"❌ خطأ في بناء الفيديو: {e}")
+            return False
+
+    def generate_video(self, topic):
+        """توليد فيديو كامل"""
+        try:
+            print(f"🎬 بدء توليد فيديو عن: {topic}")
+            
+            story = self.generate_story(topic)
+            print(f"📝 القصة: {story[:100]}...")
+            
+            audio_path = f"{OUTPUT_DIR}/voice.mp3"
+            self.generate_audio(story, audio_path)
+            
+            image_paths = self.generate_images(topic, 4)
+            print(f"🖼️ تم توليد {len(image_paths)} صورة")
+            
+            if not image_paths:
+                return None
+            
+            video_path = f"{OUTPUT_DIR}/final_video.mp4"
+            success = self.build_video(image_paths, audio_path, video_path)
+            
+            if success:
+                return {
+                    "video_path": video_path,
+                    "title": f"#shorts {topic}",
+                    "description": story + "\n\n#shorts #حقائق #معلومات"
+                }
+            
+            return None
+            
+        except Exception as e:
+            print(f"❌ خطأ في توليد الفيديو: {e}")
+            return None
