@@ -1,7 +1,7 @@
 import os
 import json
 import random
-from src.generator import CreativeVideoGenerator
+from src.generator import VideoGenerator
 from src.uploader import YouTubeUploader
 
 OUTPUT_DIR = "output"
@@ -44,13 +44,13 @@ def get_next_topic():
 def main():
     try:
         print("="*60)
-        print("🎬 استوديو الإنتاج الإبداعي - Faceless AI")
+        print("🎬 بدء تشغيل مولد الفيديو")
         print("="*60)
         
         topic = get_next_topic()
         print(f"📌 الموضوع: {topic}")
         
-        generator = CreativeVideoGenerator()
+        generator = VideoGenerator()
         video_data = generator.generate_video(topic)
         
         if not video_data:
@@ -72,6 +72,8 @@ def main():
             
     except Exception as e:
         print(f"❌ خطأ: {e}")
+        import traceback
+        traceback.print_exc()
 
 
 if __name__ == "__main__":
