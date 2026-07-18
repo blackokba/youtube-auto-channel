@@ -41,6 +41,8 @@ pip install -r requirements.txt
 ```bash
 cp .env.example .env
 ```
+(Note: this file previously shipped as `_env.example` by mistake, which
+broke this exact command — it's now correctly named `.env.example`.)
 
 Edit `.env` with your API keys and preferences.
 
@@ -60,13 +62,15 @@ YOUTUBE_CLIENT_SECRET=your_client_secret
 YOUTUBE_REFRESH_TOKEN=your_refresh_token
 ```
 
-### 2. Google Gemini API
+### 2. Google Gemini API (optional)
 1. Go to [Google AI Studio](https://makersuite.google.com/app/apikey)
 2. Create an API key
 3. Add to `.env`:
 ```
 GEMINI_API_KEY=your_gemini_api_key
 ```
+If this is left unset, the generator automatically falls back to a small
+set of built-in stories/templates, so the pipeline still works without it.
 
 ### 3. Pexels API
 1. Go to [Pexels API](https://www.pexels.com/api/)
