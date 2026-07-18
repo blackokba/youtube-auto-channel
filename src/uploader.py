@@ -1,27 +1,26 @@
 import os
 import json
-import sys
-import time
-from datetime import datetime
 import googleapiclient.discovery
 import googleapiclient.http
 from google.oauth2.credentials import Credentials
+from dotenv import load_dotenv
+
+load_dotenv()
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 
-
 class YouTubeUploader:
     def __init__(self):
-        self.client_id = os.environ.get("YOUTUBE_CLIENT_ID")
-        self.client_secret = os.environ.get("YOUTUBE_CLIENT_SECRET")
-        self.refresh_token = os.environ.get("YOUTUBE_REFRESH_TOKEN")
+        self.client_id = os.getenv("YOUTUBE_CLIENT_ID")
+        self.client_secret = os.getenv("YOUTUBE_CLIENT_SECRET")
+        self.refresh_token = os.getenv("YOUTUBE_REFRESH_TOKEN")
         
         if not all([self.client_id, self.client_secret, self.refresh_token]):
-            print("⚠️ بيانات YouTube غير مكتملة")
-
+            print("⚠️ YouTube credentials incomplete")
+    
     def get_authenticated_service(self):
         if not all([self.client_id, self.client_secret, self.refresh_token]):
-            raise ValueError("❌ بيانات YouTube غير مكتملة")
+            raise ValueError("YouTube credentials not configured")
         
         creds = Credentials(
             None,
@@ -32,24 +31,24 @@ class YouTubeUploader:
         )
         
         return googleapiclient.discovery.build("youtube", "v3", credentials=creds)
-
+    
     def upload_video(self, video_path, title, description):
         try:
             print("="*50)
-            print("📤 رفع الفيديو إلى YouTube")
+            print("📤 Uploading to YouTube")
             print("="*50)
             
             if not os.path.exists(video_path):
-                raise FileNotFoundError(f"الملف {video_path} غير موجود")
+                raise FileNotFoundError(f"File {video_path} not found")
             
             file_size = os.path.getsize(video_path) / (1024 * 1024)
-            print(f"📁 حجم الملف: {file_size:.2f} MB")
+            print(f"📁 File size: {file_size:.2f} MB")
             
             youtube = self.get_authenticated_service()
             
             body = {
                 "snippet": {
-                    "title": title[:95] if title else "فيديو جديد",
+                    "title": title[:95] if title else "New Video",
                     "description": description[:5000] if description else "",
                     "tags": ["شورتس", "حقائق", "معلومات"],
                     "categoryId": "22",
@@ -60,8 +59,8 @@ class YouTubeUploader:
                 },
             }
             
-            print(f"📋 العنوان: {body['snippet']['title']}")
-            print(f"📋 الخصوصية: {body['status']['privacyStatus']}")
+            print(f"📋 Title: {body['snippet']['title']}")
+            print(f"📋 Privacy: {body['status']['privacyStatus']}")
             
             media = googleapiclient.http.MediaFileUpload(
                 video_path,
@@ -84,17 +83,17 @@ class YouTubeUploader:
                 if status:
                     progress = int(status.progress() * 100)
                     if progress > last_progress:
-                        print(f"📤 الرفع: {progress}%")
+                        print(f"📤 Upload progress: {progress}%")
                         last_progress = progress
             
             print("\n" + "="*50)
-            print("✅ تم الرفع بنجاح!")
+            print("✅ Upload successful!")
             print(f"🆔 Video ID: {response['id']}")
             print(f"🔗 https://youtube.com/shorts/{response['id']}")
             print("="*50)
             
             return response["id"]
-            
+        
         except Exception as e:
-            print(f"❌ خطأ في الرفع: {e}")
+            print(f"❌ Upload error: {e}")
             return None
