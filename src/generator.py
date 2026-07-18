@@ -23,6 +23,48 @@ VIDEO_WIDTH = 1080
 VIDEO_HEIGHT = 1920
 FPS = 24
 
+# Per-language config for a truly multi-language channel. Previously the
+# whole pipeline was hardcoded to Arabic (fixed edge-tts voice, fixed gTTS
+# lang, Arabic-only fallback story and hashtags).
+EDGE_VOICES = {
+    "ar": "ar-SA-HamedNeural",
+    "en": "en-US-GuyNeural",
+    "fr": "fr-FR-HenriNeural",
+    "es": "es-ES-AlvaroNeural",
+    "de": "de-DE-ConradNeural",
+    "pt": "pt-BR-AntonioNeural",
+    "it": "it-IT-DiegoNeural",
+    "ja": "ja-JP-KeitaNeural",
+    "zh": "zh-CN-YunxiNeural",
+}
+
+GTTS_LANG_CODES = {
+    "zh": "zh-CN",
+}  # everything else uses the language code as-is
+
+HASHTAGS = {
+    "ar": "#shorts #حقائق #معلومات",
+    "en": "#shorts #facts #didyouknow",
+    "fr": "#shorts #faits #savaistu",
+    "es": "#shorts #datos #sabiasque",
+    "de": "#shorts #fakten #wusstestduschon",
+    "pt": "#shorts #fatos #vocesabia",
+    "it": "#shorts #fatti #losapevi",
+    "ja": "#shorts #豆知識",
+    "zh": "#shorts #冷知识",
+}
+
+FALLBACK_TEMPLATES = {
+    "ar": "هل تعلم أن {topic}؟ هذه حقيقة مذهلة تستحق الاكتشاف. تابع الفيديو لتعرف المزيد من التفاصيل المثيرة حول هذا الموضوع الرائع.",
+    "en": "Did you know that {topic}? This is an amazing fact worth discovering. Watch till the end to learn more fascinating details about this incredible topic.",
+    "fr": "Saviez-vous que {topic} ? C'est un fait incroyable a decouvrir. Regardez jusqu'a la fin pour en savoir plus sur ce sujet fascinant.",
+    "es": "¿Sabias que {topic}? Este es un hecho increible que vale la pena descubrir. Sigue viendo para conocer mas detalles fascinantes sobre este tema.",
+    "de": "Wusstest du, dass {topic}? Das ist eine erstaunliche Tatsache. Schau bis zum Ende, um mehr faszinierende Details zu erfahren.",
+    "pt": "Voce sabia que {topic}? Este e um fato incrivel que vale a pena descobrir. Continue assistindo para saber mais.",
+    "it": "Sapevi che {topic}? Questo e un fatto sorprendente da scoprire. Continua a guardare per saperne di piu.",
+}
+
+
 
 class VideoGenerator:
     def __init__(self):
@@ -32,39 +74,42 @@ class VideoGenerator:
     # ------------------------------------------------------------------ #
     # Story generation
     # ------------------------------------------------------------------ #
-    def generate_story(self, topic):
-        """Generate the narration script for a topic.
+    def generate_story(self, topic, language="ar"):
+        """Generate the narration script for a topic in the given language.
 
-        Tries Gemini first (if configured), then falls back to a small set
-        of built-in stories, then a generic templated fallback.
+        Tries Gemini first (if configured), then a small set of built-in
+        Arabic stories (for exact-match legacy topics), then a per-language
+        templated fallback so every supported language still gets a
+        sensible script even with no API keys configured.
         """
-        ai_story = generate_story_with_gemini(topic)
+        ai_story = generate_story_with_gemini(topic, language)
         if ai_story:
             Logger.info("Story generated with Gemini")
             return ai_story
 
-        stories = {
-            "حقيقة غريبة عن جسم الإنسان": "هل تعلم أن جسم الإنسان يحتوي على 206 عظام؟ لكن الأطفال يولدون بـ 300 عظمة تنصهر تدريجياً مع النمو. كل يوم يموت حوالي 30 مليار خلية في جسدك وتُستبدل بخلايا جديدة. دماغك يزن حوالي 1.4 كيلوغرام فقط لكنه يستهلك 20% من طاقة الجسد. معدل ضربات قلبك يتغير تبعاً لموسيقى تستمع إليها. أذناك وأنفك يستمران في النمو طوال حياتك!",
+        if language == "ar":
+            stories = {
+                "حقيقة غريبة عن جسم الإنسان": "هل تعلم أن جسم الإنسان يحتوي على 206 عظام؟ لكن الأطفال يولدون بـ 300 عظمة تنصهر تدريجياً مع النمو. كل يوم يموت حوالي 30 مليار خلية في جسدك وتُستبدل بخلايا جديدة. دماغك يزن حوالي 1.4 كيلوغرام فقط لكنه يستهلك 20% من طاقة الجسد. معدل ضربات قلبك يتغير تبعاً لموسيقى تستمع إليها. أذناك وأنفك يستمران في النمو طوال حياتك!",
 
-            "حادثة غامضة لم تُحل حتى الآن": "في عام 1872، اختفت سفينة ماري سيليست في المحيط الأطلسي دون أي سبب واضح. عُثر على السفينة طافية بدون أي شخص على متنها. جميع حاجياتهم وأموالهم كانت موجودة. لم يُعرف أين ذهب الطاقم. اختفوا دون أن يتركوا أي أثر. تبقى هذه الحادثة لغزاً يحير العلماء والمؤرخين حتى يومنا هذا.",
+                "حادثة غامضة لم تُحل حتى الآن": "في عام 1872، اختفت سفينة ماري سيليست في المحيط الأطلسي دون أي سبب واضح. عُثر على السفينة طافية بدون أي شخص على متنها. جميع حاجياتهم وأموالهم كانت موجودة. لم يُعرف أين ذهب الطاقم. اختفوا دون أن يتركوا أي أثر. تبقى هذه الحادثة لغزاً يحير العلماء والمؤرخين حتى يومنا هذا.",
 
-            "حيوان نادر له قدرات خارقة": "الأخطبوط لديه ثلاثة قلوب ودم أزرق اللون. يمكنه تغيير لونه وشكله في ثوان معدودة. لديه 8 أذرع تحتوي على آلاف الماصات التي يمكنها شم الروائح والتذوق. يمكن للأخطبوط الهروب من زجاجة مغلقة بتمامها. دماغه موزع في أذرعه وليس في الرأس فقط. يستطيع حل الألغاز المعقدة والتعلم من الأخطاء.",
-        }
+                "حيوان نادر له قدرات خارقة": "الأخطبوط لديه ثلاثة قلوب ودم أزرق اللون. يمكنه تغيير لونه وشكله في ثوان معدودة. لديه 8 أذرع تحتوي على آلاف الماصات التي يمكنها شم الروائح والتذوق. يمكن للأخطبوط الهروب من زجاجة مغلقة بتمامها. دماغه موزع في أذرعه وليس في الرأس فقط. يستطيع حل الألغاز المعقدة والتعلم من الأخطاء.",
+            }
+            for key, value in stories.items():
+                if key in topic or topic in key:
+                    return value
 
-        for key, value in stories.items():
-            if key in topic or topic in key:
-                return value
-
-        return f"هل تعلم أن {topic}؟ هذه حقيقة مذهلة تستحق الاكتشاف. تابع الفيديو لتعرف المزيد من التفاصيل المثيرة حول هذا الموضوع الرائع."
+        template = FALLBACK_TEMPLATES.get(language, FALLBACK_TEMPLATES["en"])
+        return template.format(topic=topic)
 
     # ------------------------------------------------------------------ #
     # Audio
     # ------------------------------------------------------------------ #
-    async def generate_audio_edge(self, text, path):
+    async def generate_audio_edge(self, text, path, language="ar"):
         """Generate audio using Edge-TTS"""
         try:
-            Logger.info("Generating voice with Edge-TTS...")
-            voice = "ar-SA-HamedNeural"
+            voice = EDGE_VOICES.get(language, EDGE_VOICES["en"])
+            Logger.info(f"Generating voice with Edge-TTS ({voice})...")
             communicate = edge_tts.Communicate(text, voice)
             await communicate.save(path)
 
@@ -75,11 +120,12 @@ class VideoGenerator:
             Logger.warning(f"Edge-TTS failed: {e}")
         return False
 
-    def generate_audio_gtts(self, text, path):
+    def generate_audio_gtts(self, text, path, language="ar"):
         """Generate audio using gTTS"""
         try:
-            Logger.info("Generating audio with gTTS...")
-            tts = gTTS(text=text, lang=Config.LANGUAGE or "ar", slow=False)
+            gtts_lang = GTTS_LANG_CODES.get(language, language)
+            Logger.info(f"Generating audio with gTTS ({gtts_lang})...")
+            tts = gTTS(text=text, lang=gtts_lang, slow=False)
             tts.save(path)
 
             if os.path.exists(path) and os.path.getsize(path) > 1024:
@@ -89,17 +135,17 @@ class VideoGenerator:
             Logger.error(f"gTTS failed: {e}")
         return False
 
-    def generate_audio(self, text, path):
+    def generate_audio(self, text, path, language="ar"):
         """Generate audio, preferring Edge-TTS and falling back to gTTS"""
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         try:
-            if loop.run_until_complete(self.generate_audio_edge(text, path)):
+            if loop.run_until_complete(self.generate_audio_edge(text, path, language)):
                 return True
         finally:
             loop.close()
 
-        return self.generate_audio_gtts(text, path)
+        return self.generate_audio_gtts(text, path, language)
 
     # ------------------------------------------------------------------ #
     # Images
@@ -319,16 +365,16 @@ class VideoGenerator:
             Logger.error(f"Error building video: {e}")
             return False
 
-    def generate_video(self, topic):
-        """Generate complete video"""
+    def generate_video(self, topic, language="ar"):
+        """Generate complete video in the given language"""
         try:
-            Logger.info(f"Generating story for: {topic}")
+            Logger.info(f"Generating story for: {topic} [{language}]")
 
-            story = self.generate_story(topic)
+            story = self.generate_story(topic, language)
             Logger.info(f"Story: {story[:80]}...")
 
             audio_path = f"{OUTPUT_DIR}/voice.mp3"
-            self.generate_audio(story, audio_path)
+            self.generate_audio(story, audio_path, language)
 
             image_paths = self.generate_images(topic, 4)
             Logger.info(f"Generated {len(image_paths)} images")
@@ -340,10 +386,12 @@ class VideoGenerator:
             success = self.build_video(image_paths, audio_path, video_path)
 
             if success:
+                hashtags = HASHTAGS.get(language, HASHTAGS["en"])
                 return {
                     "video_path": video_path,
                     "title": f"#shorts {topic}",
-                    "description": story + "\n\n#shorts #حقائق #معلومات"
+                    "description": story + "\n\n" + hashtags,
+                    "language": language,
                 }
 
             return None

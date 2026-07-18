@@ -16,10 +16,13 @@ _LANGUAGE_NAMES = {
 }
 
 
-def generate_story_with_gemini(topic: str) -> Optional[str]:
-    """Return an AI-generated short narration script for `topic`, or None on failure."""
+def generate_story_with_gemini(topic: str, language: str = None) -> Optional[str]:
+    """Return an AI-generated short narration script for `topic` in `language`,
+    or None on failure. Falls back to Config.LANGUAGE if language not given."""
     if not Config.GEMINI_API_KEY:
         return None
+
+    language = language or Config.LANGUAGE
 
     try:
         import google.generativeai as genai
@@ -31,7 +34,7 @@ def generate_story_with_gemini(topic: str) -> Optional[str]:
         genai.configure(api_key=Config.GEMINI_API_KEY)
         model = genai.GenerativeModel("gemini-1.5-flash")
 
-        language_name = _LANGUAGE_NAMES.get(Config.LANGUAGE, "Arabic")
+        language_name = _LANGUAGE_NAMES.get(language, language)
         prompt = (
             f"Write a short, engaging YouTube Shorts narration script in {language_name} "
             f"about: \"{topic}\". "

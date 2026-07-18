@@ -7,8 +7,11 @@ load_dotenv()
 class Config:
     """Central configuration, sourced from environment variables (.env)."""
 
-    # Language and content
-    LANGUAGE = os.getenv("LANGUAGE", "ar")
+    # Language and content - a video is generated in a randomly-chosen
+    # language from this list on each run, so the channel publishes in
+    # multiple languages instead of just one.
+    LANGUAGES = [l.strip() for l in os.getenv("LANGUAGES", "ar,en,fr").split(",") if l.strip()]
+    LANGUAGE = LANGUAGES[0] if LANGUAGES else "ar"  # default/back-compat
 
     # Video settings
     VIDEO_QUALITY = os.getenv("VIDEO_QUALITY", "high")  # low, medium, high
@@ -59,7 +62,7 @@ class Config:
         print("\n" + "=" * 60)
         print("⚙️  CURRENT CONFIGURATION")
         print("=" * 60)
-        print(f"Language:            {cls.LANGUAGE}")
+        print(f"Languages:           {', '.join(cls.LANGUAGES)}")
         print(f"Video Quality:       {cls.VIDEO_QUALITY}")
         print(f"Video Duration:      {cls.VIDEO_DURATION}s")
         interval_desc = "disabled" if cls.SCHEDULE_INTERVAL <= 0 else f"every {cls.SCHEDULE_INTERVAL}h"
