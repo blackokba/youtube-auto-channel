@@ -1,4 +1,4 @@
-name: Daily YouTube Short
+name: Daily YouTube Upload
 
 on:
   schedule:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  create-and-upload:
+  generate-and-upload:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     
@@ -19,34 +19,22 @@ jobs:
         with:
           python-version: '3.10'
 
-      - name: Install ffmpeg and ImageMagick
+      - name: Install ffmpeg
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg imagemagick
+          sudo apt-get install -y ffmpeg
 
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Generate video
-        id: generate
+      - name: Run video generation
         env:
-          OPEN_IA_S: ${{ secrets.OPEN_IA_S }}
-        run: python generate_video.py
-        continue-on-error: true
-
-      - name: Check generation status
-        if: steps.generate.outcome == 'failure'
-        run: |
-          echo "❌ فشل توليد الفيديو"
-          exit 1
-
-      - name: Upload to YouTube
-        if: success()
-        env:
+          GEMINI_API_KEY: ${{ secrets.GIMINI_API }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API }}
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-        run: python upload_youtube.py
+        run: python main.py
 
       - name: Upload artifacts (on failure)
         if: failure()
