@@ -8,8 +8,9 @@ schedule==1.2.1
 # Video
 moviepy==1.0.3
 
-# TTS (open source)
+# TTS (open source + fallback cloud gratuit)
 piper-tts==1.2.0
+gTTS==2.3.2
 
 # YouTube
 google-api-python-client==2.108.0
