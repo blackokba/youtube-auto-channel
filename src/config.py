@@ -13,6 +13,13 @@ class Config:
     LANGUAGES = [l.strip() for l in os.getenv("LANGUAGES", "ar,en,fr").split(",") if l.strip()]
     LANGUAGE = LANGUAGES[0] if LANGUAGES else "ar"  # default/back-compat
 
+    # Video formats to rotate through - one is picked at random each run.
+    # facts (default trivia style), quiz, would_you_rather, ranking,
+    # text_message, news
+    VIDEO_FORMATS = [f.strip() for f in os.getenv(
+        "VIDEO_FORMATS", "facts,quiz,would_you_rather,ranking,text_message,news"
+    ).split(",") if f.strip()]
+
     # Video settings
     VIDEO_QUALITY = os.getenv("VIDEO_QUALITY", "high")  # low, medium, high
     VIDEO_DURATION = int(os.getenv("VIDEO_DURATION", "30"))
@@ -63,6 +70,7 @@ class Config:
         print("⚙️  CURRENT CONFIGURATION")
         print("=" * 60)
         print(f"Languages:           {', '.join(cls.LANGUAGES)}")
+        print(f"Video Formats:       {', '.join(cls.VIDEO_FORMATS)}")
         print(f"Video Quality:       {cls.VIDEO_QUALITY}")
         print(f"Video Duration:      {cls.VIDEO_DURATION}s")
         interval_desc = "disabled" if cls.SCHEDULE_INTERVAL <= 0 else f"every {cls.SCHEDULE_INTERVAL}h"

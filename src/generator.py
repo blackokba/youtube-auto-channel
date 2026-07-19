@@ -14,6 +14,14 @@ from gtts import gTTS
 from .config import Config
 from .logger import Logger
 from .gemini_integration import generate_story_with_gemini
+from .content_types import (
+    generate_quiz_content, generate_wyr_content, generate_ranking_content,
+    generate_text_message_content, generate_news_content,
+)
+from .visual_formats import (
+    render_quiz_frames, render_wyr_frames, render_ranking_frames,
+    render_text_message_frames, render_news_frames,
+)
 
 Config.ensure_dirs()
 
@@ -64,6 +72,25 @@ FALLBACK_TEMPLATES = {
     "it": "Sapevi che {topic}? Questo e un fatto sorprendente da scoprire. Continua a guardare per saperne di piu.",
 }
 
+
+
+FORMAT_HASHTAGS = {
+    "facts": "",
+    "quiz": "#quiz #quiztime #trivia",
+    "would_you_rather": "#wouldyourather #wyr",
+    "ranking": "#top5 #ranking #countdown",
+    "text_message": "#storytime #texts",
+    "news": "#news #breakingnews",
+}
+
+FORMAT_TITLE_PREFIX = {
+    "facts": "",
+    "quiz": "🧠 QUIZ: ",
+    "would_you_rather": "🤔 Would You Rather: ",
+    "ranking": "🏆 ",
+    "text_message": "💬 ",
+    "news": "🚨 ",
+}
 
 
 class VideoGenerator:
@@ -181,6 +208,17 @@ class VideoGenerator:
         except Exception:
             pass
         return False
+
+    def download_backdrop_photo(self, topic):
+        """Download a single Pexels photo to use as a backdrop (news format)."""
+        photos = self.search_pexels(topic, per_page=3)
+        if not photos:
+            return None
+        url = photos[0].get("src", {}).get("large")
+        if not url:
+            return None
+        path = f"{OUTPUT_DIR}/news_backdrop.jpg"
+        return path if self.download_image(url, path) else None
 
     def create_background(self, text, color, output_path):
         """Create colored background"""
@@ -365,19 +403,54 @@ class VideoGenerator:
             Logger.error(f"Error building video: {e}")
             return False
 
-    def generate_video(self, topic, language="ar"):
-        """Generate complete video in the given language"""
-        try:
-            Logger.info(f"Generating story for: {topic} [{language}]")
+    def generate_video(self, topic, language="ar", format_type="facts"):
+        """Generate a complete video in the given language and format.
 
-            story = self.generate_story(topic, language)
-            Logger.info(f"Story: {story[:80]}...")
+        Supported formats: facts (default), quiz, would_you_rather,
+        ranking, text_message, news. Each format has its own AI content
+        generator and visual renderer; audio (TTS) and final video assembly
+        are shared across all of them.
+        """
+        try:
+            Logger.info(f"Generating content for: {topic} [{language}/{format_type}]")
+
+            if format_type == "quiz":
+                content = generate_quiz_content(topic, language)
+                narration = content["narration"]
+                image_paths = render_quiz_frames(content)
+
+            elif format_type == "would_you_rather":
+                content = generate_wyr_content(topic, language)
+                narration = content["narration"]
+                image_paths = render_wyr_frames(content)
+
+            elif format_type == "ranking":
+                content = generate_ranking_content(topic, language)
+                narration = content["narration"]
+                image_paths = render_ranking_frames(content)
+
+            elif format_type == "text_message":
+                content = generate_text_message_content(topic, language)
+                narration = content["narration"]
+                image_paths = render_text_message_frames(content)
+
+            elif format_type == "news":
+                content = generate_news_content(topic, language)
+                narration = content["narration"]
+                photo_path = self.download_backdrop_photo(topic)
+                image_paths = render_news_frames(content, photo_path)
+
+            else:
+                format_type = "facts"
+                narration = self.generate_story(topic, language)
+                image_paths = self.generate_images(topic, 4)
+
+            Logger.info(f"Narration: {narration[:80]}...")
 
             audio_path = f"{OUTPUT_DIR}/voice.mp3"
-            self.generate_audio(story, audio_path, language)
+            self.generate_audio(narration, audio_path, language)
 
-            image_paths = self.generate_images(topic, 4)
-            Logger.info(f"Generated {len(image_paths)} images")
+            Logger.info(f"Generated {len(image_paths)} visual frames")
 
             if not image_paths:
                 return None
@@ -386,12 +459,16 @@ class VideoGenerator:
             success = self.build_video(image_paths, audio_path, video_path)
 
             if success:
-                hashtags = HASHTAGS.get(language, HASHTAGS["en"])
+                lang_tags = HASHTAGS.get(language, HASHTAGS["en"])
+                format_tags = FORMAT_HASHTAGS.get(format_type, "")
+                title_prefix = FORMAT_TITLE_PREFIX.get(format_type, "")
+
                 return {
                     "video_path": video_path,
-                    "title": f"#shorts {topic}",
-                    "description": story + "\n\n" + hashtags,
+                    "title": f"{title_prefix}#shorts {topic}"[:95],
+                    "description": (narration + "\n\n" + lang_tags + " " + format_tags).strip(),
                     "language": language,
+                    "format": format_type,
                 }
 
             return None
