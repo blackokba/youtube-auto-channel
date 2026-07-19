@@ -36,6 +36,10 @@ def pick_language():
     return random.choice(Config.LANGUAGES)
 
 
+def pick_format():
+    return random.choice(Config.VIDEO_FORMATS)
+
+
 def get_next_topic(language):
     """Find a topic for `language` via the trending-topic finder (live
     Google Trends -> AI brainstorm -> static list), avoiding repeats within
@@ -63,7 +67,7 @@ def get_next_topic(language):
     return topic
 
 
-def record_upload(video_id, title, topic, language):
+def record_upload(video_id, title, topic, language, format_type):
     """Append a successful upload to the history file used by --stats"""
     history = []
     if os.path.exists(UPLOADED_VIDEOS_FILE):
@@ -78,6 +82,7 @@ def record_upload(video_id, title, topic, language):
         "title": title,
         "topic": topic,
         "language": language,
+        "format": format_type,
         "url": f"https://youtube.com/shorts/{video_id}",
         "uploaded_at": datetime.now().isoformat(),
     })
@@ -86,7 +91,7 @@ def record_upload(video_id, title, topic, language):
         json.dump(history, f, ensure_ascii=False, indent=2)
 
 
-def generate_and_upload_video(topic=None, language=None):
+def generate_and_upload_video(topic=None, language=None, format_type=None):
     """Generate and upload a video"""
     try:
         Logger.info("=" * 60)
@@ -96,13 +101,16 @@ def generate_and_upload_video(topic=None, language=None):
         if not language:
             language = pick_language()
 
+        if not format_type:
+            format_type = pick_format()
+
         if not topic:
             topic = get_next_topic(language)
 
-        Logger.info(f"Topic: {topic} [{language}]")
+        Logger.info(f"Topic: {topic} [{language}/{format_type}]")
 
         generator = VideoGenerator()
-        video_data = generator.generate_video(topic, language)
+        video_data = generator.generate_video(topic, language, format_type)
 
         if not video_data:
             Logger.error("Video generation failed")
@@ -123,7 +131,7 @@ def generate_and_upload_video(topic=None, language=None):
             if video_id:
                 url = f"https://youtube.com/shorts/{video_id}"
                 Logger.success(f"Video uploaded successfully! {url}")
-                record_upload(video_id, video_data.get("title", topic), topic, language)
+                record_upload(video_id, video_data.get("title", topic), topic, language, format_type)
                 send_discord_notification(f"New video uploaded: {url}")
                 return True
             else:
@@ -209,6 +217,11 @@ def show_stats():
     if history:
         print(f"Most recent: {history[-1]['title']} ({history[-1]['uploaded_at']})")
         print(f"  {history[-1]['url']}")
+        from collections import Counter
+        format_counts = Counter(h.get("format", "facts") for h in history)
+        lang_counts = Counter(h.get("language", "?") for h in history)
+        print(f"By format: {dict(format_counts)}")
+        print(f"By language: {dict(lang_counts)}")
     print("=" * 60 + "\n")
 
     scheduler_stats_file = os.path.join(Config.DATA_DIR, "scheduler_stats.json")
@@ -226,8 +239,8 @@ def show_stats():
 
 
 def print_usage():
-    print("Usage: python main.py [--once] [--topic 'topic name' [--lang en]] [--schedule] "
-          "[--config] [--test] [--stats] [--list-topics]")
+    print("Usage: python main.py [--once] [--topic 'topic name' [--lang en] [--format quiz]] "
+          "[--schedule] [--config] [--test] [--stats] [--list-topics]")
 
 
 if __name__ == "__main__":
@@ -241,14 +254,21 @@ if __name__ == "__main__":
     elif args[0] == "--topic" and len(args) > 1:
         rest = args[1:]
         language = None
+        format_type = None
         if "--lang" in rest:
             idx = rest.index("--lang")
             if idx + 1 < len(rest):
                 language = rest[idx + 1]
             rest = rest[:idx] + rest[idx + 2:]
+        if "--format" in rest:
+            idx = rest.index("--format")
+            if idx + 1 < len(rest):
+                format_type = rest[idx + 1]
+            rest = rest[:idx] + rest[idx + 2:]
         topic = " ".join(rest)
-        Logger.info(f"Generating video for: {topic}" + (f" [{language}]" if language else ""))
-        success = generate_and_upload_video(topic, language)
+        suffix = " ".join(f"[{v}]" for v in (language, format_type) if v)
+        Logger.info(f"Generating video for: {topic} {suffix}".strip())
+        success = generate_and_upload_video(topic, language, format_type)
         sys.exit(0 if success else 1)
 
     elif args[0] == "--schedule":

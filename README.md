@@ -7,7 +7,8 @@ A fully autonomous AI-powered YouTube automation system that generates, produces
 
 ✅ **AI Story Generation** - Uses Google Gemini API to create engaging stories (falls back to built-in stories if no key is set)
 ✅ **Multi-language, automatically** - Each run picks a random language from `LANGUAGES` in `.env` and generates the voice, script, and hashtags in that language
-✅ **Trending Topic Discovery** - Pulls live Google Trends data per language, shapes it into a facts/trivia topic with AI, and falls back to AI-brainstormed or static topics if trends aren't available
+✅ **Multiple Video Formats** - Facts/trivia, quiz, would-you-rather, Top-N ranking countdowns, text-message stories, and news-style shorts - one is picked at random each run (or force one with `--format`)
+✅ **Trending Topic Discovery** - Pulls live Google Trends data per language, shapes it into a topic with AI, and falls back to AI-brainstormed or static topics if trends aren't available
 ✅ **Automatic Image Search** - Fetches relevant images from Pexels (falls back to generated backgrounds)
 ✅ **Natural Voice** - Text-to-speech with Edge-TTS and gTTS, voice selected per language
 ✅ **Video Generation** - Combines images, text overlays, and audio into YouTube Shorts
@@ -97,6 +98,10 @@ Edit `.env` file to customize:
 # Languages to rotate through - one is picked at random each run
 LANGUAGES=ar,en,fr
 
+# Video formats to rotate through - one is picked at random each run
+# Available: facts, quiz, would_you_rather, ranking, text_message, news
+VIDEO_FORMATS=facts,quiz,would_you_rather,ranking,text_message,news
+
 # Video settings
 VIDEO_QUALITY=high  # low, medium, high
 VIDEO_DURATION=30   # seconds
@@ -123,6 +128,11 @@ python main.py --once
 ### Generate Video for Specific Topic
 ```bash
 python main.py --topic "Amazing facts about animals"
+```
+
+### Force a Specific Language and/or Format
+```bash
+python main.py --topic "space exploration" --lang en --format quiz
 ```
 
 ### Run in Scheduling Mode
@@ -168,6 +178,9 @@ youtube-auto-channel/
 │   ├── scheduler.py      # Scheduling system
 │   ├── notifications.py  # Notifications
 │   ├── topic_finder.py    # Live trending-topic discovery (Trends -> AI -> static)
+│   ├── content_types.py   # AI content generation for quiz/wyr/ranking/text_message/news
+│   ├── visual_formats.py  # Frame rendering for quiz/wyr/ranking/text_message/news
+│   ├── render_utils.py    # Shared PIL text/drawing helpers
 │   └── gemini_integration.py  # Gemini AI
 ├── output/               # Generated videos
 ├── logs/                 # Log files
