@@ -28,19 +28,34 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
-      - name: Install Piper TTS models (verified existing)
+      - name: Install Piper TTS models
         run: |
           mkdir -p models/piper
-          # Modèles vérifiés comme existants sur HuggingFace
-          wget -q --show-progress -O models/piper/en_US-lessac-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US-lessac-medium.onnx
-          wget -q --show-progress -O models/piper/fr_FR-siwis-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/fr/fr_FR-siwis-medium.onnx
-          wget -q --show-progress -O models/piper/es_ES-davefx-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/es/es_ES-davefx-medium.onnx
-          wget -q --show-progress -O models/piper/de_DE-thorsten-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/de/de_DE-thorsten-medium.onnx
-          wget -q --show-progress -O models/piper/pt_BR-faber-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/pt/pt_BR-faber-medium.onnx
-          # Les modèles suivants peuvent ne pas exister - gTTS servira de fallback
-          wget -q -O models/piper/ar_JO-kareem-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ar/ar_JO-kareem-medium.onnx || echo "Arabic model not available, will use gTTS fallback"
-          wget -q -O models/piper/it_IT-riccardo-x_low.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/it/it_IT-riccardo-x_low.onnx || echo "Italian model not available, will use gTTS fallback"
+
+          # Modèles sur rhasspy/piper-voices (structure: lang/lang_CODE-speaker/quality/)
+          wget -q --timeout=30 -O models/piper/en_US-lessac-medium.onnx             "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US-lessac/medium/en_US-lessac-medium.onnx" || true
+
+          wget -q --timeout=30 -O models/piper/fr_FR-siwis-medium.onnx             "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/fr/fr_FR-siwis/medium/fr_FR-siwis-medium.onnx" || true
+
+          wget -q --timeout=30 -O models/piper/es_ES-davefx-medium.onnx             "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/es/es_ES-davefx/medium/es_ES-davefx-medium.onnx" || true
+
+          wget -q --timeout=30 -O models/piper/de_DE-thorsten-medium.onnx             "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/de/de_DE-thorsten/medium/de_DE-thorsten-medium.onnx" || true
+
+          wget -q --timeout=30 -O models/piper/pt_BR-faber-medium.onnx             "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/pt/pt_BR-faber/medium/pt_BR-faber-medium.onnx" || true
+
+          wget -q --timeout=30 -O models/piper/it_IT-riccardo-x_low.onnx             "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/it/it_IT-riccardo/x_low/it_IT-riccardo-x_low.onnx" || true
+
+          wget -q --timeout=30 -O models/piper/ja_JP-hts_nisae_7007-medium.onnx             "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ja/ja_JP-hts_nisae_7007/medium/ja_JP-hts_nisae_7007-medium.onnx" || true
+
+          # Modèle chinois sur Trelis (repo séparé)
+          wget -q --timeout=30 -O models/piper/zh_CN-huayan-medium.onnx             "https://huggingface.co/Trelis/piper-zh-cn-huayan-medium/resolve/main/zh_CN-huayan-medium.onnx" || true
+
+          # Modèle arabe sur speaches-ai
+          wget -q --timeout=30 -O models/piper/ar_JO-kareem-medium.onnx             "https://huggingface.co/speaches-ai/piper-ar_JO-kareem-medium/resolve/main/ar_JO-kareem-medium.onnx" || true
+
+          echo "=== Downloaded models ==="
           ls -la models/piper/
+          echo "========================="
 
       - name: Run animated video generation
         env:
