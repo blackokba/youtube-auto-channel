@@ -21,7 +21,6 @@ class VideoScheduler:
         self.runs_failed = 0
         Config.ensure_dirs()
         self.stats_file = os.path.join(Config.DATA_DIR, "scheduler_stats.json")
-
         self.load_stats()
 
     def schedule_job(self):
@@ -33,11 +32,8 @@ class VideoScheduler:
             return False
 
         Logger.info(f"Scheduling video generation every {interval} hours")
-
         schedule.every(interval).hours.do(self.run_job)
-
         self.calculate_next_run(interval)
-
         return True
 
     def calculate_next_run(self, interval):
@@ -63,12 +59,9 @@ class VideoScheduler:
 
             self.last_run = datetime.now()
             self.runs_today += 1
-
             self.save_stats()
             self.calculate_next_run(Config.SCHEDULE_INTERVAL)
-
             Logger.info("=" * 60 + "\n")
-
             return result
 
         except Exception as e:
@@ -89,12 +82,10 @@ class VideoScheduler:
             Logger.info("Scheduler is running. Press Ctrl+C to stop.")
             while self.is_running:
                 schedule.run_pending()
-                time.sleep(60)  # Check every minute
-
+                time.sleep(60)
         except KeyboardInterrupt:
             Logger.info("Scheduler stopped by user")
             self.is_running = False
-
         except Exception as e:
             Logger.error(f"Scheduler error: {e}")
             self.is_running = False
@@ -115,10 +106,8 @@ class VideoScheduler:
                 "runs_failed": self.runs_failed,
                 "success_rate": f"{(self.runs_completed / max(1, self.runs_today)) * 100:.1f}%"
             }
-
             with open(self.stats_file, 'w') as f:
                 json.dump(stats, f, indent=2)
-
         except Exception as e:
             Logger.warning(f"Error saving scheduler stats: {e}")
 
@@ -129,7 +118,6 @@ class VideoScheduler:
                 with open(self.stats_file, 'r') as f:
                     stats = json.load(f)
                     Logger.info(f"Previous stats: {stats['runs_completed']} completed, {stats['runs_failed']} failed")
-
         except Exception as e:
             Logger.warning(f"Error loading scheduler stats: {e}")
 

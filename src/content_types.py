@@ -1,15 +1,16 @@
-"""Structured content generation for the different video formats.
-
-Each `generate_*_content(topic, language)` function tries Gemini first,
-asking for strict JSON, and falls back to a deterministic template if no key
-is configured, the package is missing, or parsing fails - mirroring the
-pattern already used for facts/trivia in generator.py.
+"""Structured content generation using Groq (free, fast).
+Falls back to deterministic templates if Groq fails.
 """
 import json
-import re
+import random as _random
 
 from .config import Config
 from .logger import Logger
+from .groq_integration import (
+    generate_quiz_with_groq, generate_wyr_with_groq,
+    generate_ranking_with_groq, generate_news_with_groq,
+    generate_text_message_with_groq,
+)
 
 _LANGUAGE_NAMES = {
     "ar": "Arabic", "en": "English", "es": "Spanish", "fr": "French",
@@ -18,32 +19,9 @@ _LANGUAGE_NAMES = {
 }
 
 
-def _ask_gemini_json(prompt):
-    """Call Gemini and parse its reply as JSON. Returns None on any failure."""
-    if not Config.GEMINI_API_KEY:
-        return None
-    try:
-        import google.generativeai as genai
-    except ImportError:
-        Logger.warning("google-generativeai not installed; using template fallback")
-        return None
-
-    try:
-        genai.configure(api_key=Config.GEMINI_API_KEY)
-        model = genai.GenerativeModel("gemini-1.5-flash")
-        response = model.generate_content(prompt)
-        text = (getattr(response, "text", "") or "").strip()
-        # Strip markdown code fences if the model added them anyway
-        text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.MULTILINE).strip()
-        return json.loads(text)
-    except Exception as e:
-        Logger.warning(f"Gemini structured generation failed, using template fallback: {e}")
-        return None
-
-
-# --------------------------------------------------------------------- #
+# ───────────────────────────────────────────────────────────────────── #
 # Quiz
-# --------------------------------------------------------------------- #
+# ───────────────────────────────────────────────────────────────────── #
 _QUIZ_PHRASES = {
     "ar": {"intro": "سؤال اليوم:", "answer_is": "الإجابة الصحيحة هي"},
     "en": {"intro": "Today's question:", "answer_is": "The correct answer is"},
@@ -72,21 +50,13 @@ def _build_quiz_narration(data, language):
     return f"{phrases['intro']} {data['question']} {options_text}. {phrases['answer_is']}: {answer}. {explanation}".strip()
 
 
-def generate_quiz_content(topic, language="ar"):
-    language_name = _LANGUAGE_NAMES.get(language, language)
-    prompt = (
-        f'Create a multiple-choice trivia quiz question in {language_name} related to: "{topic}". '
-        'Reply with ONLY valid JSON, no markdown fences, no extra text, in exactly this shape: '
-        '{"question": "...", "options": ["...", "...", "...", "..."], "correct_index": 0, '
-        '"explanation": "one short sentence explaining the answer"} '
-        '"correct_index" is the 0-based index of the correct option in "options".'
-    )
-    data = _ask_gemini_json(prompt)
+def generate_quiz_content(topic, language="en"):
+    data = generate_quiz_with_groq(topic, language)
     if _valid_quiz(data):
         data["narration"] = _build_quiz_narration(data, language)
         return data
 
-    # Fallback: generic but still playable quiz shape
+    # Fallback
     phrases = _QUIZ_PHRASES.get(language, _QUIZ_PHRASES["en"])
     data = {
         "question": f"{topic}?",
@@ -99,9 +69,9 @@ def generate_quiz_content(topic, language="ar"):
     return data
 
 
-# --------------------------------------------------------------------- #
+# ───────────────────────────────────────────────────────────────────── #
 # Would you rather
-# --------------------------------------------------------------------- #
+# ───────────────────────────────────────────────────────────────────── #
 _WYR_FALLBACK = {
     "ar": [("العيش بدون إنترنت لمدة شهر", "العيش بدون موسيقى لمدة سنة")],
     "en": [("give up the internet for a month", "give up music for a year")],
@@ -123,14 +93,8 @@ _WYR_INTRO = {
 }
 
 
-def generate_wyr_content(topic, language="ar"):
-    language_name = _LANGUAGE_NAMES.get(language, language)
-    prompt = (
-        f'Create a "Would you rather" dilemma in {language_name}, loosely inspired by: "{topic}". '
-        'Reply with ONLY valid JSON, no markdown fences: '
-        '{"option_a": "...", "option_b": "..."}. Keep each option under 12 words.'
-    )
-    data = _ask_gemini_json(prompt)
+def generate_wyr_content(topic, language="en"):
+    data = generate_wyr_with_groq(topic, language)
     if isinstance(data, dict) and data.get("option_a") and data.get("option_b"):
         pass
     else:
@@ -143,9 +107,9 @@ def generate_wyr_content(topic, language="ar"):
     return data
 
 
-# --------------------------------------------------------------------- #
+# ───────────────────────────────────────────────────────────────────── #
 # Ranking / Top-N
-# --------------------------------------------------------------------- #
+# ───────────────────────────────────────────────────────────────────── #
 def _valid_ranking(data, min_items=3):
     return (
         isinstance(data, dict) and data.get("title")
@@ -153,16 +117,8 @@ def _valid_ranking(data, min_items=3):
     )
 
 
-def generate_ranking_content(topic, language="ar", n=5):
-    language_name = _LANGUAGE_NAMES.get(language, language)
-    prompt = (
-        f'Create a "Top {n}" countdown list in {language_name} related to: "{topic}". '
-        'Reply with ONLY valid JSON, no markdown fences: '
-        '{"title": "Top ' + str(n) + ' ...", "items": ["item shown first (rank ' + str(n) + ')", '
-        '"...", "item shown last (rank 1, the best)"]}. '
-        f'"items" must have exactly {n} short entries (under 10 words each), ordered from rank {n} down to rank 1.'
-    )
-    data = _ask_gemini_json(prompt)
+def generate_ranking_content(topic, language="en", n=5):
+    data = generate_ranking_with_groq(topic, language, n)
     if not _valid_ranking(data):
         data = {
             "title": f"Top {n}: {topic}",
@@ -186,9 +142,9 @@ def generate_ranking_content(topic, language="ar", n=5):
     return data
 
 
-# --------------------------------------------------------------------- #
+# ───────────────────────────────────────────────────────────────────── #
 # Text message story
-# --------------------------------------------------------------------- #
+# ───────────────────────────────────────────────────────────────────── #
 _TEXT_MSG_FALLBACK = {
     "ar": [
         ("A", "سمعت عن {topic}؟"), ("B", "لا، ما القصة؟"),
@@ -221,15 +177,8 @@ _TEXT_MSG_FALLBACK = {
 }
 
 
-def generate_text_message_content(topic, language="ar"):
-    language_name = _LANGUAGE_NAMES.get(language, language)
-    prompt = (
-        f'Write a short fictional text-message conversation (4 to 6 messages, alternating between '
-        f'two people labeled "A" and "B") in {language_name}, inspired by: "{topic}". '
-        'Reply with ONLY valid JSON, no markdown fences: '
-        '{"messages": [{"sender": "A", "text": "..."}, {"sender": "B", "text": "..."}]}'
-    )
-    data = _ask_gemini_json(prompt)
+def generate_text_message_content(topic, language="en"):
+    data = generate_text_message_with_groq(topic, language)
     if not (isinstance(data, dict) and isinstance(data.get("messages"), list) and len(data["messages"]) >= 2):
         template = _TEXT_MSG_FALLBACK.get(language, _TEXT_MSG_FALLBACK["en"])
         data = {
@@ -243,9 +192,9 @@ def generate_text_message_content(topic, language="ar"):
     return data
 
 
-# --------------------------------------------------------------------- #
+# ───────────────────────────────────────────────────────────────────── #
 # News style
-# --------------------------------------------------------------------- #
+# ───────────────────────────────────────────────────────────────────── #
 _NEWS_FALLBACK_TEMPLATE = {
     "ar": "خبر عاجل: {topic}. تفاصيل أكثر قريباً، تابعونا لمزيد من المستجدات.",
     "en": "Breaking news: {topic}. More details soon - stay tuned for updates.",
@@ -257,16 +206,8 @@ _NEWS_FALLBACK_TEMPLATE = {
 }
 
 
-def generate_news_content(topic, language="ar"):
-    language_name = _LANGUAGE_NAMES.get(language, language)
-    prompt = (
-        f'Write a short "breaking news" style script in {language_name} about: "{topic}". '
-        'Reply with ONLY valid JSON, no markdown fences: '
-        '{"headline": "short punchy headline, max 8 words", '
-        '"body": "2-3 sentence news body", '
-        '"narration": "full spoken narration in an anchor voice combining the headline and body"}'
-    )
-    data = _ask_gemini_json(prompt)
+def generate_news_content(topic, language="en"):
+    data = generate_news_with_groq(topic, language)
     if not (isinstance(data, dict) and data.get("headline") and data.get("body")):
         template = _NEWS_FALLBACK_TEMPLATE.get(language, _NEWS_FALLBACK_TEMPLATE["en"])
         narration = template.format(topic=topic)
@@ -278,13 +219,9 @@ def generate_news_content(topic, language="ar"):
     return data
 
 
-# --------------------------------------------------------------------- #
-# Epic Quiz - 3 rounds, mixing trivia + math, difficulty rises each round
-# --------------------------------------------------------------------- #
-import random as _random
-
-# Math questions are generated locally (not by AI) so the answer is always
-# 100% correct - wrong arithmetic in a "legendary" quiz would kill trust fast.
+# ───────────────────────────────────────────────────────────────────── #
+# Epic Quiz - 3 rounds
+# ───────────────────────────────────────────────────────────────────── #
 def _generate_math_question(difficulty):
     if difficulty == "easy":
         a, b = _random.randint(2, 20), _random.randint(2, 20)
@@ -303,7 +240,7 @@ def _generate_math_question(difficulty):
             a, b = _random.randint(3, 15), _random.randint(3, 15)
             answer = a * b
         question = f"{a} {op} {b} = ?"
-    else:  # hard
+    else:
         pattern = _random.choice(["mul_add", "percent"])
         if pattern == "mul_add":
             a, b, c = _random.randint(2, 15), _random.randint(2, 15), _random.randint(1, 30)
@@ -314,7 +251,8 @@ def _generate_math_question(difficulty):
             base = _random.randint(20, 200)
             answer = int(base * pct / 100)
             question = f"{pct}% of {base} = ?"
-    return {"question": question, "options": None, "correct_index": None, "correct_answer": str(answer), "explanation": ""}
+    return {"question": question, "options": None, "correct_index": None, 
+            "correct_answer": str(answer), "explanation": ""}
 
 
 _EPIC_TRIVIA_BANK = {
@@ -324,7 +262,6 @@ _EPIC_TRIVIA_BANK = {
         {"difficulty": "medium", "question": "ما هي عاصمة اليابان؟", "options": ["بكين", "سيول", "طوكيو", "بانكوك"], "correct_index": 2, "explanation": "طوكيو هي عاصمة اليابان."},
         {"difficulty": "medium", "question": "كم عدد عظام جسم الإنسان البالغ؟", "options": ["106", "206", "306", "406"], "correct_index": 1, "explanation": "جسم الإنسان البالغ يحتوي على 206 عظمة."},
         {"difficulty": "hard", "question": "في أي عام انتهت الحرب العالمية الثانية؟", "options": ["1943", "1945", "1947", "1950"], "correct_index": 1, "explanation": "انتهت الحرب العالمية الثانية عام 1945."},
-        {"difficulty": "hard", "question": "ما هو أسرع حيوان بري في العالم؟", "options": ["الأسد", "الفهد", "النمر", "الحصان"], "correct_index": 1, "explanation": "الفهد هو أسرع حيوان بري."},
     ],
     "en": [
         {"difficulty": "easy", "question": "How many days are in a week?", "options": ["5", "6", "7", "8"], "correct_index": 2, "explanation": "A week has 7 days."},
@@ -332,7 +269,6 @@ _EPIC_TRIVIA_BANK = {
         {"difficulty": "medium", "question": "What is the capital of Japan?", "options": ["Beijing", "Seoul", "Tokyo", "Bangkok"], "correct_index": 2, "explanation": "Tokyo is the capital of Japan."},
         {"difficulty": "medium", "question": "How many bones does an adult human have?", "options": ["106", "206", "306", "406"], "correct_index": 1, "explanation": "An adult human has 206 bones."},
         {"difficulty": "hard", "question": "In what year did World War II end?", "options": ["1943", "1945", "1947", "1950"], "correct_index": 1, "explanation": "World War II ended in 1945."},
-        {"difficulty": "hard", "question": "What is the fastest land animal?", "options": ["Lion", "Cheetah", "Tiger", "Horse"], "correct_index": 1, "explanation": "The cheetah is the fastest land animal."},
     ],
 }
 
@@ -365,17 +301,28 @@ def _generate_trivia_round(topic, language, difficulty, avoid_questions):
         "hard": "hard but verifiable",
     }.get(difficulty, "moderately challenging")
     avoid_text = "; ".join(avoid_questions) if avoid_questions else "none"
-    prompt = (
-        f'Create a {difficulty_desc} multiple-choice trivia question in {language_name}, '
-        f'loosely related to "{topic}" or general knowledge if that fits better. '
-        f'Avoid repeating these already-used questions: {avoid_text}. '
-        'Reply with ONLY valid JSON, no markdown fences: '
-        '{"question": "...", "options": ["...", "...", "...", "..."], "correct_index": 0, '
-        '"explanation": "one short sentence"}'
-    )
-    data = _ask_gemini_json(prompt)
-    if _valid_quiz(data):
-        return data
+
+    from .groq_integration import _call_groq
+    messages = [
+        {"role": "system", "content": f"You are a quiz creator. Write in {language_name}. Reply with ONLY valid JSON."},
+        {"role": "user", "content": (
+            f'Create a {difficulty_desc} multiple-choice trivia question in {language_name}, '
+            f'loosely related to "{topic}" or general knowledge if that fits better. '
+            f'Avoid repeating these already-used questions: {avoid_text}. '
+            'Reply with ONLY valid JSON: '
+            '{"question": "...", "options": ["...", "...", "...", "..."], "correct_index": 0, '
+            '"explanation": "one short sentence"}'
+        )}
+    ]
+
+    response = _call_groq(messages, json_mode=True)
+    if response:
+        try:
+            data = json.loads(response)
+            if _valid_quiz(data):
+                return data
+        except:
+            pass
 
     bank = _EPIC_TRIVIA_BANK.get(language, _EPIC_TRIVIA_BANK["en"])
     candidates = [q for q in bank if q["difficulty"] == difficulty and q["question"] not in avoid_questions]
@@ -384,11 +331,8 @@ def _generate_trivia_round(topic, language, difficulty, avoid_questions):
     return dict(_random.choice(candidates))
 
 
-def generate_epic_quiz_content(topic, language="ar", num_rounds=3):
-    """3-round quiz: difficulty rises each round, and rounds mix trivia +
-    guaranteed-correct math (at least one of each when num_rounds >= 2)."""
+def generate_epic_quiz_content(topic, language="en", num_rounds=3):
     difficulties = ["easy", "medium", "hard"][:num_rounds]
-
     types = ["trivia"] * num_rounds
     if num_rounds >= 2:
         types[_random.randint(0, num_rounds - 1)] = "math"

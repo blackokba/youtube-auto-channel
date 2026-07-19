@@ -35,8 +35,7 @@ def wrap_text(draw, text, font, max_width):
 def draw_wrapped_text(draw, text, font, box_x, box_y_center, box_width,
                        fill=(255, 255, 255), shadow=(0, 0, 0), line_spacing=1.3,
                        align_center=True):
-    """Word-wrap and draw `text` centered vertically around `box_y_center`.
-    Returns the y-coordinate just below the last line drawn."""
+    """Word-wrap and draw `text` centered vertically around `box_y_center`."""
     lines = wrap_text(draw, text, font, box_width)
     line_height = int(getattr(font, "size", 40) * line_spacing)
     total_height = line_height * len(lines)

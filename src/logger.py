@@ -19,7 +19,7 @@ class Logger:
             with open(Logger._log_path(), "a", encoding="utf-8") as f:
                 f.write(line + "\n")
         except Exception:
-            pass  # logging must never crash the app
+            pass
         return line
 
     @staticmethod

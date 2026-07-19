@@ -34,7 +34,7 @@ class YouTubeUploader:
 
         return googleapiclient.discovery.build("youtube", "v3", credentials=creds)
 
-    def _do_upload(self, video_path, title, description):
+    def _do_upload(self, video_path, title, description, tags=None):
         file_size = os.path.getsize(video_path) / (1024 * 1024)
         Logger.info(f"File size: {file_size:.2f} MB")
 
@@ -44,17 +44,17 @@ class YouTubeUploader:
             "snippet": {
                 "title": title[:95] if title else "New Video",
                 "description": description[:5000] if description else "",
-                "tags": ["شورتس", "حقائق", "معلومات"],
+                "tags": (tags or ["shorts"])[:15],
                 "categoryId": "22",
             },
             "status": {
-                # Previously hardcoded to "public"/False regardless of .env settings
                 "privacyStatus": Config.PRIVACY_STATUS,
                 "selfDeclaredMadeForKids": Config.MAKE_FOR_KIDS,
             },
         }
 
         Logger.info(f"Title: {body['snippet']['title']}")
+        Logger.info(f"Tags: {body['snippet']['tags']}")
         Logger.info(f"Privacy: {body['status']['privacyStatus']}")
 
         media = googleapiclient.http.MediaFileUpload(
@@ -87,16 +87,15 @@ class YouTubeUploader:
 
         return response["id"]
 
-    def upload_video(self, video_path, title, description):
+    def upload_video(self, video_path, title, description, tags=None):
         if not os.path.exists(video_path):
             Logger.error(f"File {video_path} not found")
             return None
 
-        # Retry mechanism for failed uploads (previously missing entirely)
         for attempt in range(1, MAX_RETRIES + 1):
             try:
                 Logger.info(f"Uploading to YouTube (attempt {attempt}/{MAX_RETRIES})...")
-                return self._do_upload(video_path, title, description)
+                return self._do_upload(video_path, title, description, tags)
             except Exception as e:
                 Logger.error(f"Upload attempt {attempt} failed: {e}")
                 if attempt < MAX_RETRIES:
