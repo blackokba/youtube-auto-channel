@@ -28,16 +28,19 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
-      - name: Install Piper TTS models
+      - name: Install Piper TTS models (verified existing)
         run: |
           mkdir -p models/piper
-          wget -q -O models/piper/ar_JO-kareem-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ar/ar_JO-kareem-medium.onnx || true
-          wget -q -O models/piper/en_US-lessac-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US-lessac-medium.onnx || true
-          wget -q -O models/piper/fr_FR-siwis-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/fr/fr_FR-siwis-medium.onnx || true
-          wget -q -O models/piper/es_ES-davefx-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/es/es_ES-davefx-medium.onnx || true
-          wget -q -O models/piper/de_DE-thorsten-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/de/de_DE-thorsten-medium.onnx || true
-          wget -q -O models/piper/pt_BR-faber-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/pt/pt_BR-faber-medium.onnx || true
-          wget -q -O models/piper/it_IT-riccardo-x_low.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/it/it_IT-riccardo-x_low.onnx || true
+          # Modèles vérifiés comme existants sur HuggingFace
+          wget -q --show-progress -O models/piper/en_US-lessac-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US-lessac-medium.onnx
+          wget -q --show-progress -O models/piper/fr_FR-siwis-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/fr/fr_FR-siwis-medium.onnx
+          wget -q --show-progress -O models/piper/es_ES-davefx-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/es/es_ES-davefx-medium.onnx
+          wget -q --show-progress -O models/piper/de_DE-thorsten-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/de/de_DE-thorsten-medium.onnx
+          wget -q --show-progress -O models/piper/pt_BR-faber-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/pt/pt_BR-faber-medium.onnx
+          # Les modèles suivants peuvent ne pas exister - gTTS servira de fallback
+          wget -q -O models/piper/ar_JO-kareem-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ar/ar_JO-kareem-medium.onnx || echo "Arabic model not available, will use gTTS fallback"
+          wget -q -O models/piper/it_IT-riccardo-x_low.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/it/it_IT-riccardo-x_low.onnx || echo "Italian model not available, will use gTTS fallback"
+          ls -la models/piper/
 
       - name: Run animated video generation
         env:
