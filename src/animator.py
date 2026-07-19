@@ -1,11 +1,12 @@
-"""Générateur d'animations 2D motion graphics avec Manim.
-Produit des vidéos style 'educational/faceless' viral sur YouTube Shorts.
+"""Générateur d'animations 2D avec PIL + MoviePy.
+Pas de dépendances système complexes - fonctionne partout.
 """
 import os
-import subprocess
-import tempfile
-import textwrap
+import random
+import math
 from typing import List, Dict, Optional
+from PIL import Image, ImageDraw, ImageFont
+import numpy as np
 
 from .config import Config
 from .logger import Logger
@@ -15,542 +16,847 @@ OUTPUT_DIR = Config.OUTPUT_DIR
 # Palettes de couleurs par format
 PALETTES = {
     "facts": {
-        "bg": "#0f0f23",
-        "primary": "#e94560",
-        "secondary": "#0f3460",
-        "accent": "#16c79a",
-        "text": "#ffffff",
+        "bg": (15, 15, 35),
+        "primary": (233, 69, 96),
+        "secondary": (15, 52, 96),
+        "accent": (22, 199, 154),
+        "text": (255, 255, 255),
+        "dark": (10, 10, 25),
     },
     "quiz": {
-        "bg": "#1a1a2e",
-        "primary": "#ffd700",
-        "secondary": "#533483",
-        "accent": "#00ff88",
-        "text": "#ffffff",
+        "bg": (26, 26, 46),
+        "primary": (255, 215, 0),
+        "secondary": (83, 52, 131),
+        "accent": (0, 255, 136),
+        "text": (255, 255, 255),
+        "dark": (20, 20, 40),
     },
     "ranking": {
-        "bg": "#16213e",
-        "primary": "#e94560",
-        "secondary": "#0f3460",
-        "accent": "#f39c12",
-        "text": "#ffffff",
+        "bg": (22, 33, 62),
+        "primary": (233, 69, 96),
+        "secondary": (15, 52, 96),
+        "accent": (243, 156, 18),
+        "text": (255, 255, 255),
+        "dark": (15, 25, 50),
     },
     "news": {
-        "bg": "#1a1a1a",
-        "primary": "#ff0000",
-        "secondary": "#333333",
-        "accent": "#ffffff",
-        "text": "#ffffff",
+        "bg": (26, 26, 26),
+        "primary": (255, 0, 0),
+        "secondary": (51, 51, 51),
+        "accent": (255, 255, 255),
+        "text": (255, 255, 255),
+        "dark": (15, 15, 15),
     },
-    "wyr": {
-        "bg": "#2d132c",
-        "primary": "#ee4540",
-        "secondary": "#801336",
-        "accent": "#c72c41",
-        "text": "#ffffff",
+    "would_you_rather": {
+        "bg": (45, 19, 44),
+        "primary": (238, 69, 64),
+        "secondary": (128, 19, 54),
+        "accent": (199, 44, 65),
+        "text": (255, 255, 255),
+        "dark": (30, 10, 30),
     },
     "text_message": {
-        "bg": "#f0f0f2",
-        "primary": "#0084ff",
-        "secondary": "#3c3c43",
-        "accent": "#34c759",
-        "text": "#000000",
+        "bg": (240, 240, 242),
+        "primary": (0, 132, 255),
+        "secondary": (60, 60, 65),
+        "accent": (52, 199, 89),
+        "text": (0, 0, 0),
+        "dark": (200, 200, 205),
     },
     "epic_quiz": {
-        "bg": "#0a0a0a",
-        "primary": "#ffd700",
-        "secondary": "#ff6b35",
-        "accent": "#00ff88",
-        "text": "#ffffff",
+        "bg": (10, 10, 10),
+        "primary": (255, 215, 0),
+        "secondary": (255, 107, 53),
+        "accent": (0, 255, 136),
+        "text": (255, 255, 255),
+        "dark": (5, 5, 5),
     },
 }
 
+VIDEO_WIDTH = 1080
+VIDEO_HEIGHT = 1920
+FPS = 30
 
-def _escape_string(s: str) -> str:
-    """Escape une chaîne pour l'injection dans du code Python."""
-    return s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+def _get_font(size, bold=True):
+    """Get a font, fallback to default if not found."""
+    paths = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    ]
+    for path in paths:
+        try:
+            return ImageFont.truetype(path, size)
+        except:
+            pass
+    return ImageFont.load_default()
 
 
-class ManimSceneGenerator:
-    """Génère du code Manim pour différents formats de vidéo."""
+def _wrap_text(draw, text, font, max_width):
+    """Word-wrap text to fit within max_width."""
+    words = text.split()
+    if not words:
+        return [""]
+    lines, current = [], []
+    for w in words:
+        trial = ' '.join(current + [w])
+        try:
+            bbox = draw.textbbox((0, 0), trial, font=font)
+            w_text = bbox[2] - bbox[0]
+        except:
+            w_text = len(trial) * size * 0.5
+        if w_text > max_width and current:
+            lines.append(' '.join(current))
+            current = [w]
+        else:
+            current.append(w)
+    if current:
+        lines.append(' '.join(current))
+    return lines
 
-    @staticmethod
-    def generate_facts_scene(title: str, facts: List[str], palette: dict, duration: int = 30) -> str:
-        """Scène 'Did You Know' avec texte cinétique."""
-        facts_escaped = [_escape_string(f) for f in facts]
-        facts_code = ', '.join(f'"{f}"' for f in facts_escaped)
 
-        return f"""
-from manim import *
+def _draw_text_centered(draw, text, font, y, width, fill=(255, 255, 255), shadow=(0, 0, 0)):
+    """Draw text centered horizontally."""
+    try:
+        bbox = draw.textbbox((0, 0), text, font=font)
+        text_width = bbox[2] - bbox[0]
+    except:
+        text_width = len(text) * font.size * 0.5
+    x = (width - text_width) // 2
+    if shadow:
+        draw.text((x + 2, y + 2), text, font=font, fill=shadow)
+    draw.text((x, y), text, font=font, fill=fill)
+    return y + font.size + 10
 
-class GeneratedScene(Scene):
-    def construct(self):
-        self.camera.background_color = "{palette['bg']}"
 
-        # Titre principal animé
-        title = Text("{title}", font_size=56, color="{palette['primary']}", weight=BOLD)
-        title.scale(1.1)
-        self.play(Write(title), run_time=1.2)
-        self.wait(0.3)
-        self.play(title.animate.to_edge(UP, buff=0.5).scale(0.6), run_time=0.8)
+def _draw_text_wrapped(draw, text, font, x, y, max_width, fill=(255, 255, 255), 
+                        shadow=(0, 0, 0), line_spacing=1.4, align_center=True):
+    """Draw wrapped text."""
+    lines = _wrap_text(draw, text, font, max_width)
+    line_height = int(font.size * line_spacing)
+    for line in lines:
+        try:
+            bbox = draw.textbbox((0, 0), line, font=font)
+            w = bbox[2] - bbox[0]
+        except:
+            w = len(line) * font.size * 0.5
+        x_pos = x + (max_width - w) // 2 if align_center else x
+        if shadow:
+            draw.text((x_pos + 2, y + 2), line, font=font, fill=shadow)
+        draw.text((x_pos, y), line, font=font, fill=fill)
+        y += line_height
+    return y
 
-        # Facts avec animations
-        facts = [{facts_code}]
-        colors = ["{palette['primary']}", "{palette['secondary']}", "{palette['accent']}", "#e74c3c", "#3498db"]
 
-        for i, fact in enumerate(facts):
-            # Cercle décoratif
-            circle = Circle(radius=0.25, color=colors[i % len(colors)])
-            circle.set_fill(colors[i % len(colors)], opacity=0.3)
+def _lerp_color(c1, c2, t):
+    """Linear interpolation between two colors."""
+    return tuple(int(a + (b - a) * t) for a, b in zip(c1, c2))
 
-            # Texte du fact
-            fact_text = Text(fact, font_size=32, color="{palette['text']}", line_spacing=1.2)
-            fact_text.scale(0.85)
 
-            # Groupe aligné
-            group = VGroup(circle, fact_text)
-            group.arrange(RIGHT, buff=0.4)
-            group.move_to(ORIGIN)
-
-            # Animation d'entrée
-            self.play(
-                FadeIn(circle, scale=0.3),
-                Write(fact_text),
-                run_time=1.2
-            )
-            self.wait(0.8)
-
-            # Animation de sortie
-            self.play(
-                FadeOut(group, shift=UP * 0.5),
-                run_time=0.4
-            )
-
-        # Outro CTA
-        outro = Text("LIKE & SUBSCRIBE!", font_size=42, color="{palette['primary']}", weight=BOLD)
-        self.play(ScaleInPlace(outro, 1.1), run_time=0.8)
-        self.wait(0.5)
-        self.play(FadeOut(outro), run_time=0.5)
-"""
-
-    @staticmethod
-    def generate_quiz_scene(question: str, options: List[str], correct_index: int,
-                           explanation: str, palette: dict, duration: int = 30) -> str:
-        """Scène Quiz QCM avec révélation dramatique."""
-        question_esc = _escape_string(question)
-        options_esc = [_escape_string(o) for o in options]
-        explanation_esc = _escape_string(explanation)
-        options_code = ', '.join(f'"{o}"' for o in options_esc)
-
-        return f"""
-from manim import *
-
-class GeneratedScene(Scene):
-    def construct(self):
-        self.camera.background_color = "{palette['bg']}"
-
-        # Question
-        q = Text("{question_esc}", font_size=38, color="{palette['text']}", weight=BOLD)
-        q.scale(0.9)
-        self.play(Write(q), run_time=1.5)
-        self.wait(0.3)
-        self.play(q.animate.to_edge(UP, buff=0.6), run_time=0.7)
-
-        # Options
-        options = [{options_code}]
-        labels = ["A", "B", "C", "D"]
-        option_objs = []
-
-        for i, opt in enumerate(options):
-            label = Text(labels[i], font_size=34, color="{palette['primary']}", weight=BOLD)
-            text = Text(opt, font_size=30, color="{palette['text']}")
-            row = VGroup(label, text).arrange(RIGHT, buff=0.4)
-            option_objs.append(row)
-
-        options_group = VGroup(*option_objs)
-        options_group.arrange(DOWN, buff=0.35, aligned_edge=LEFT)
-        options_group.shift(DOWN * 0.3)
-
-        self.play(LaggedStart(*[FadeIn(o, shift=RIGHT) for o in option_objs], lag_ratio=0.25))
-        self.wait(1.5)
-
-        # Révélation de la bonne réponse
-        correct = option_objs[{correct_index}]
-        self.play(
-            correct.animate.set_color("{palette['accent']}"),
-            Indicate(correct, scale_factor=1.15),
-            run_time=1.2
-        )
-
-        # Explication
-        if "{explanation_esc}":
-            exp = Text("{explanation_esc}", font_size=26, color="#aaaaaa")
-            exp.to_edge(DOWN, buff=0.5)
-            self.play(FadeIn(exp, shift=UP), run_time=0.8)
-            self.wait(1)
-"""
+class AnimatedFrameGenerator:
+    """Génère des frames animées avec PIL pour créer des vidéos motion graphics."""
 
     @staticmethod
-    def generate_ranking_scene(title: str, items: List[str], palette: dict, duration: int = 30) -> str:
-        """Scène Top-N countdown avec compte à rebours."""
-        title_esc = _escape_string(title)
-        items_esc = [_escape_string(i) for i in items]
-        items_code = ', '.join(f'"{i}"' for i in items_esc)
+    def generate_facts_frames(title, facts, palette, duration=30):
+        """Génère des frames pour un format 'facts' avec animations."""
+        frames = []
+        num_frames = int(duration * FPS)
+
+        # Phase 1: Titre qui apparaît (0-2s)
+        title_frames = int(2 * FPS)
+        for i in range(title_frames):
+            t = i / title_frames
+            img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+            draw = ImageDraw.Draw(img)
+
+            # Fond avec cercles décoratifs animés
+            for j in range(5):
+                angle = (i * 0.02 + j * 1.25) % (2 * math.pi)
+                x = int(VIDEO_WIDTH // 2 + math.cos(angle) * 300)
+                y = int(VIDEO_HEIGHT // 2 + math.sin(angle) * 400)
+                r = int(50 + math.sin(i * 0.05 + j) * 30)
+                color = _lerp_color(palette["primary"], palette["secondary"], (math.sin(i * 0.03 + j) + 1) / 2)
+                draw.ellipse([x - r, y - r, x + r, y + r], fill=color + (30,))
+
+            # Titre avec effet de scale
+            scale = 0.5 + t * 0.7
+            font_size = int(60 * scale)
+            font = _get_font(font_size, bold=True)
+            alpha = min(255, int(t * 300))
+            y_pos = int(VIDEO_HEIGHT * 0.3 - t * 50)
+            _draw_text_centered(draw, title, font, y_pos, VIDEO_WIDTH, 
+                               fill=palette["primary"], shadow=(0, 0, 0))
+
+            frames.append(np.array(img))
+
+        # Phase 2: Facts qui défilent
+        fact_duration = (duration - 4) / max(len(facts), 1)
+        for fi, fact in enumerate(facts):
+            fact_frames = int(fact_duration * FPS)
+            for i in range(fact_frames):
+                t = i / fact_frames
+                img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+                draw = ImageDraw.Draw(img)
+
+                # Cercles animés en fond
+                for j in range(5):
+                    angle = (fi * 2 + i * 0.02 + j * 1.25) % (2 * math.pi)
+                    x = int(VIDEO_WIDTH // 2 + math.cos(angle) * 250)
+                    y = int(VIDEO_HEIGHT // 2 + math.sin(angle) * 350)
+                    r = int(40 + math.sin(i * 0.05 + j + fi) * 20)
+                    color = _lerp_color(palette["secondary"], palette["accent"], (math.sin(i * 0.03 + j) + 1) / 2)
+                    draw.ellipse([x - r, y - r, x + r, y + r], fill=color + (25,))
+
+                # Titre réduit en haut
+                font_title = _get_font(36, bold=True)
+                _draw_text_centered(draw, title, font_title, 80, VIDEO_WIDTH, fill=palette["primary"])
+
+                # Fact avec animation d'entrée
+                enter_t = min(1, t * 3)
+                x_offset = int((1 - enter_t) * VIDEO_WIDTH)
+                font_fact = _get_font(42, bold=False)
+
+                # Cercle indicateur
+                circle_y = VIDEO_HEIGHT // 2 - 100
+                draw.ellipse([VIDEO_WIDTH // 2 - 30, circle_y - 30, VIDEO_WIDTH // 2 + 30, circle_y + 30],
+                           fill=palette["accent"], outline=palette["primary"], width=3)
+
+                # Texte du fact
+                _draw_text_wrapped(draw, fact, font_fact, 
+                                  100 + x_offset, VIDEO_HEIGHT // 2, VIDEO_WIDTH - 200,
+                                  fill=palette["text"], align_center=True)
+
+                # Numéro du fact
+                font_num = _get_font(28, bold=True)
+                _draw_text_centered(draw, f"{fi + 1}/{len(facts)}", font_num, 
+                                   VIDEO_HEIGHT - 150, VIDEO_WIDTH, fill=palette["accent"])
+
+                frames.append(np.array(img))
+
+        # Phase 3: Outro (2s)
+        outro_frames = int(2 * FPS)
+        for i in range(outro_frames):
+            t = i / outro_frames
+            img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+            draw = ImageDraw.Draw(img)
+
+            # Pulse effect
+            scale = 1.0 + math.sin(t * math.pi) * 0.1
+            font = _get_font(int(48 * scale), bold=True)
+            _draw_text_centered(draw, "LIKE & SUBSCRIBE!", font, 
+                               VIDEO_HEIGHT // 2 - 50, VIDEO_WIDTH, fill=palette["primary"])
+
+            font_small = _get_font(32, bold=False)
+            _draw_text_centered(draw, "Comment your thoughts", font_small,
+                               VIDEO_HEIGHT // 2 + 50, VIDEO_WIDTH, fill=palette["text"])
+
+            frames.append(np.array(img))
+
+        return frames
+
+    @staticmethod
+    def generate_quiz_frames(question, options, correct_index, explanation, palette, duration=30):
+        """Génère des frames pour un quiz QCM."""
+        frames = []
+
+        # Phase 1: Question (0-3s)
+        q_frames = int(3 * FPS)
+        for i in range(q_frames):
+            t = i / q_frames
+            img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+            draw = ImageDraw.Draw(img)
+
+            # Bandeau "QUIZ TIME"
+            draw.rectangle([0, 0, VIDEO_WIDTH, 120], fill=palette["primary"])
+            font_header = _get_font(44, bold=True)
+            _draw_text_centered(draw, "🧠 QUIZ TIME", font_header, 35, VIDEO_WIDTH, fill=(255, 255, 255))
+
+            # Question qui apparaît
+            alpha = min(1, t * 2)
+            font_q = _get_font(40, bold=True)
+            y = 200
+            _draw_text_wrapped(draw, question, font_q, 80, y, VIDEO_WIDTH - 160,
+                              fill=palette["text"], align_center=True)
+
+            frames.append(np.array(img))
+
+        # Phase 2: Options qui apparaissent (3-6s)
+        opt_frames = int(3 * FPS)
+        for i in range(opt_frames):
+            t = i / opt_frames
+            img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+            draw = ImageDraw.Draw(img)
+
+            draw.rectangle([0, 0, VIDEO_WIDTH, 120], fill=palette["primary"])
+            font_header = _get_font(44, bold=True)
+            _draw_text_centered(draw, "🧠 QUIZ TIME", font_header, 35, VIDEO_WIDTH, fill=(255, 255, 255))
+
+            font_q = _get_font(36, bold=True)
+            _draw_text_wrapped(draw, question, font_q, 80, 180, VIDEO_WIDTH - 160,
+                              fill=palette["text"], align_center=True)
+
+            # Options avec stagger
+            labels = ["A", "B", "C", "D"]
+            y_start = 500
+            for j, opt in enumerate(options[:4]):
+                stagger = min(1, max(0, (t - j * 0.15) * 4))
+                if stagger > 0:
+                    x_offset = int((1 - stagger) * 100)
+                    y = y_start + j * 180
+
+                    # Bulle d'option
+                    draw.rounded_rectangle([100 + x_offset, y, VIDEO_WIDTH - 100 + x_offset, y + 140],
+                                         radius=20, fill=palette["secondary"], outline=palette["primary"], width=2)
+
+                    font_opt = _get_font(32, bold=False)
+                    _draw_text_wrapped(draw, f"{labels[j]}. {opt}", font_opt,
+                                      130 + x_offset, y + 30, VIDEO_WIDTH - 260,
+                                      fill=palette["text"], align_center=False)
+
+            frames.append(np.array(img))
+
+        # Phase 3: Révélation (6-9s)
+        reveal_frames = int(3 * FPS)
+        for i in range(reveal_frames):
+            t = i / reveal_frames
+            img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+            draw = ImageDraw.Draw(img)
+
+            draw.rectangle([0, 0, VIDEO_WIDTH, 120], fill=palette["primary"])
+            font_header = _get_font(44, bold=True)
+            _draw_text_centered(draw, "🧠 QUIZ TIME", font_header, 35, VIDEO_WIDTH, fill=(255, 255, 255))
+
+            font_q = _get_font(32, bold=True)
+            _draw_text_wrapped(draw, question, font_q, 80, 180, VIDEO_WIDTH - 160,
+                              fill=palette["text"], align_center=True)
+
+            labels = ["A", "B", "C", "D"]
+            y_start = 500
+            for j, opt in enumerate(options[:4]):
+                y = y_start + j * 180
+                is_correct = j == correct_index
+
+                # Couleur selon correct/incorrect
+                if is_correct:
+                    bg_color = palette["accent"]
+                    border_color = (0, 200, 100)
+                    glow = int(math.sin(t * math.pi * 4) * 30)
+                    bg_color = tuple(min(255, c + glow) for c in bg_color)
+                else:
+                    bg_color = palette["secondary"]
+                    border_color = palette["primary"]
+
+                draw.rounded_rectangle([100, y, VIDEO_WIDTH - 100, y + 140],
+                                     radius=20, fill=bg_color, outline=border_color, width=3 if is_correct else 2)
+
+                font_opt = _get_font(30, bold=is_correct)
+                fill_color = (0, 0, 0) if is_correct else palette["text"]
+                _draw_text_wrapped(draw, f"{labels[j]}. {opt}", font_opt,
+                                  130, y + 30, VIDEO_WIDTH - 260,
+                                  fill=fill_color, align_center=False)
+
+            # "CORRECT!" qui apparaît
+            if t > 0.3:
+                correct_alpha = min(1, (t - 0.3) * 3)
+                font_correct = _get_font(56, bold=True)
+                _draw_text_centered(draw, "✓ CORRECT!", font_correct,
+                                   VIDEO_HEIGHT - 250, VIDEO_WIDTH, fill=palette["accent"])
+
+            frames.append(np.array(img))
+
+        # Phase 4: Explication (9-12s) ou remplissage
+        if explanation:
+            exp_frames = int(3 * FPS)
+            for i in range(exp_frames):
+                t = i / exp_frames
+                img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+                draw = ImageDraw.Draw(img)
+
+                draw.rectangle([0, 0, VIDEO_WIDTH, 120], fill=palette["accent"])
+                font_header = _get_font(40, bold=True)
+                _draw_text_centered(draw, "✓ CORRECT ANSWER", font_header, 40, VIDEO_WIDTH, fill=(0, 0, 0))
+
+                font_exp = _get_font(36, bold=False)
+                _draw_text_wrapped(draw, explanation, font_exp, 100, VIDEO_HEIGHT // 2 - 100,
+                                  VIDEO_WIDTH - 200, fill=palette["text"], align_center=True)
+
+                frames.append(np.array(img))
+
+        # Remplir jusqu'à la durée demandée
+        while len(frames) < int(duration * FPS):
+            frames.append(frames[-1] if frames else np.zeros((VIDEO_HEIGHT, VIDEO_WIDTH, 3), dtype=np.uint8))
+
+        return frames[:int(duration * FPS)]
+
+    @staticmethod
+    def generate_ranking_frames(title, items, palette, duration=30):
+        """Génère des frames pour un Top-N countdown."""
+        frames = []
         n = len(items)
+        item_duration = (duration - 3) / max(n, 1)
 
-        return f"""
-from manim import *
+        # Intro (1.5s)
+        intro_frames = int(1.5 * FPS)
+        for i in range(intro_frames):
+            t = i / intro_frames
+            img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+            draw = ImageDraw.Draw(img)
 
-class GeneratedScene(Scene):
-    def construct(self):
-        self.camera.background_color = "{palette['bg']}"
+            # Titre avec effet de scale
+            scale = 0.8 + t * 0.4
+            font = _get_font(int(52 * scale), bold=True)
+            _draw_text_centered(draw, title, font, VIDEO_HEIGHT // 2 - 100, VIDEO_WIDTH, fill=palette["primary"])
 
-        # Titre
-        title = Text("{title_esc}", font_size=48, color="{palette['primary']}", weight=BOLD)
-        self.play(Write(title), run_time=1)
-        self.wait(0.3)
-        self.play(title.animate.to_edge(UP, buff=0.5).scale(0.7), run_time=0.6)
+            font_sub = _get_font(28, bold=False)
+            _draw_text_centered(draw, f"Top {n} Countdown", font_sub, VIDEO_HEIGHT // 2 + 50, 
+                               VIDEO_WIDTH, fill=palette["text"])
+
+            frames.append(np.array(img))
 
         # Items countdown
-        items = [{items_code}]
-        colors = ["{palette['primary']}", "{palette['secondary']}", "{palette['accent']}", "#e74c3c", "#9b59b6"]
+        for idx, item in enumerate(items):
+            rank = n - idx
+            item_frames = int(item_duration * FPS)
 
-        for i, item in enumerate(items):
-            rank = {n} - i
-            color = colors[i % len(colors)]
+            for i in range(item_frames):
+                t = i / item_frames
+                img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+                draw = ImageDraw.Draw(img)
 
-            # Numéro de rang
-            rank_num = Text(f"#{rank}", font_size=80, color=color, weight=BOLD)
+                # Titre en haut
+                font_title = _get_font(32, bold=True)
+                _draw_text_centered(draw, title, font_title, 60, VIDEO_WIDTH, fill=palette["primary"])
 
-            # Texte de l'item
-            item_text = Text(item, font_size=36, color="{palette['text']}")
+                # Numéro de rang avec animation
+                enter_t = min(1, t * 2)
+                scale = 1.5 - enter_t * 0.3
+                font_rank = _get_font(int(180 * scale), bold=True)
 
-            # Groupe
-            group = VGroup(rank_num, item_text)
-            group.arrange(DOWN, buff=0.3)
-            group.move_to(ORIGIN)
+                # Couleur selon le rang
+                if rank == 1:
+                    color = (255, 215, 0)  # Or
+                elif rank == 2:
+                    color = (192, 192, 192)  # Argent
+                elif rank == 3:
+                    color = (205, 127, 50)  # Bronze
+                else:
+                    color = palette["primary"]
 
-            # Animation d'entrée dramatique
-            self.play(
-                ScaleInPlace(rank_num, 1.3),
-                FadeIn(item_text, shift=DOWN),
-                run_time=1
-            )
-            self.wait(0.6)
-            self.play(FadeOut(group, shift=LEFT), run_time=0.4)
+                y_rank = VIDEO_HEIGHT // 2 - 250
+                _draw_text_centered(draw, f"#{rank}", font_rank, y_rank, VIDEO_WIDTH, fill=color)
 
-        # Outro
-        outro = Text("COMMENT YOUR THOUGHTS!", font_size=36, color="{palette['primary']}")
-        self.play(Write(outro), run_time=0.8)
-        self.wait(0.5)
-"""
+                # Texte de l'item
+                font_item = _get_font(40, bold=False)
+                y_item = VIDEO_HEIGHT // 2 + 100
+                _draw_text_wrapped(draw, item, font_item, 100, y_item, VIDEO_WIDTH - 200,
+                                  fill=palette["text"], align_center=True)
 
-    @staticmethod
-    def generate_news_scene(headline: str, body: str, palette: dict, duration: int = 30) -> str:
-        """Scène Breaking News style journal télévisé."""
-        headline_esc = _escape_string(headline)
-        body_esc = _escape_string(body)
+                # Barre de progression
+                bar_width = VIDEO_WIDTH - 200
+                bar_height = 10
+                bar_y = VIDEO_HEIGHT - 200
+                filled = int(bar_width * (idx + t) / n)
+                draw.rectangle([100, bar_y, 100 + bar_width, bar_y + bar_height], 
+                             fill=palette["dark"], outline=palette["primary"], width=1)
+                draw.rectangle([100, bar_y, 100 + filled, bar_y + bar_height], fill=palette["accent"])
 
-        return f"""
-from manim import *
+                frames.append(np.array(img))
 
-class GeneratedScene(Scene):
-    def construct(self):
-        self.camera.background_color = "{palette['bg']}"
+        # Outro (1.5s)
+        outro_frames = int(1.5 * FPS)
+        for i in range(outro_frames):
+            t = i / outro_frames
+            img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+            draw = ImageDraw.Draw(img)
 
-        # Bandeau BREAKING NEWS
-        banner = Rectangle(height=1.2, width=15, color="{palette['primary']}", fill_opacity=1)
-        banner.set_fill("{palette['primary']}")
-        banner.to_edge(UP, buff=0)
+            font = _get_font(48, bold=True)
+            _draw_text_centered(draw, "AGREE WITH THE LIST?", font, VIDEO_HEIGHT // 2 - 50, 
+                               VIDEO_WIDTH, fill=palette["primary"])
 
-        banner_text = Text("BREAKING NEWS", font_size=40, color="{palette['text']}", weight=BOLD)
-        banner_text.move_to(banner.get_center())
+            font_sub = _get_font(32, bold=False)
+            _draw_text_centered(draw, "Comment your ranking!", font_sub, VIDEO_HEIGHT // 2 + 50,
+                               VIDEO_WIDTH, fill=palette["text"])
 
-        self.play(FadeIn(banner), Write(banner_text), run_time=0.8)
-        self.wait(0.3)
+            frames.append(np.array(img))
 
-        # Headline
-        headline = Text("{headline_esc}", font_size=42, color="{palette['primary']}", weight=BOLD)
-        headline.scale(0.9)
-        headline.move_to(UP * 1.5)
-        self.play(Write(headline), run_time=1.2)
-
-        # Ligne séparatrice
-        line = Line(LEFT * 4, RIGHT * 4, color="{palette['primary']}")
-        line.next_to(headline, DOWN, buff=0.3)
-        self.play(Create(line), run_time=0.5)
-
-        # Body
-        body = Text("{body_esc}", font_size=30, color="{palette['text']}", line_spacing=1.3)
-        body.scale(0.85)
-        body.next_to(line, DOWN, buff=0.5)
-        self.play(FadeIn(body, shift=DOWN), run_time=1)
-        self.wait(2)
-
-        # Ticker
-        ticker = Text("STAY TUNED FOR UPDATES...", font_size=24, color="#aaaaaa")
-        ticker.to_edge(DOWN, buff=0.3)
-        self.play(Write(ticker), run_time=0.8)
-        self.wait(1)
-"""
+        return frames
 
     @staticmethod
-    def generate_wyr_scene(option_a: str, option_b: str, palette: dict, duration: int = 30) -> str:
-        """Scène Would You Rather avec écran partagé."""
-        option_a_esc = _escape_string(option_a)
-        option_b_esc = _escape_string(option_b)
+    def generate_news_frames(headline, body, palette, duration=30):
+        """Génère des frames style Breaking News."""
+        frames = []
 
-        return f"""
-from manim import *
+        # Phase 1: Bandeau BREAKING NEWS (0-2s)
+        banner_frames = int(2 * FPS)
+        for i in range(banner_frames):
+            t = i / banner_frames
+            img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+            draw = ImageDraw.Draw(img)
 
-class GeneratedScene(Scene):
-    def construct(self):
-        self.camera.background_color = "{palette['bg']}"
+            # Bandeau rouge animé
+            banner_height = int(120 * t)
+            draw.rectangle([0, 0, VIDEO_WIDTH, banner_height], fill=palette["primary"])
 
-        # Titre
-        title = Text("WOULD YOU RATHER...?", font_size=44, color="{palette['primary']}", weight=BOLD)
-        self.play(Write(title), run_time=1)
-        self.wait(0.3)
-        self.play(title.animate.to_edge(UP, buff=0.5).scale(0.7), run_time=0.6)
+            if t > 0.5:
+                font = _get_font(40, bold=True)
+                _draw_text_centered(draw, "🚨 BREAKING NEWS", font, banner_height // 2 - 20,
+                                   VIDEO_WIDTH, fill=(255, 255, 255))
 
-        # Ligne de séparation
-        line = Line(UP * 3, DOWN * 3, color="{palette['text']}")
-        self.play(Create(line), run_time=0.5)
+            frames.append(np.array(img))
 
-        # Option A (gauche)
-        label_a = Text("A", font_size=60, color="{palette['primary']}", weight=BOLD)
-        text_a = Text("{option_a_esc}", font_size=32, color="{palette['text']}", line_spacing=1.2)
-        group_a = VGroup(label_a, text_a)
-        group_a.arrange(DOWN, buff=0.3)
-        group_a.move_to(LEFT * 2.5)
+        # Phase 2: Headline (2-5s)
+        headline_frames = int(3 * FPS)
+        for i in range(headline_frames):
+            t = i / headline_frames
+            img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+            draw = ImageDraw.Draw(img)
 
-        # Option B (droite)
-        label_b = Text("B", font_size=60, color="{palette['accent']}", weight=BOLD)
-        text_b = Text("{option_b_esc}", font_size=32, color="{palette['text']}", line_spacing=1.2)
-        group_b = VGroup(label_b, text_b)
-        group_b.arrange(DOWN, buff=0.3)
-        group_b.move_to(RIGHT * 2.5)
+            draw.rectangle([0, 0, VIDEO_WIDTH, 120], fill=palette["primary"])
+            font_banner = _get_font(36, bold=True)
+            _draw_text_centered(draw, "🚨 BREAKING NEWS", font_banner, 35, VIDEO_WIDTH, fill=(255, 255, 255))
 
-        # Animation
-        self.play(
-            FadeIn(group_a, shift=RIGHT),
-            FadeIn(group_b, shift=LEFT),
-            run_time=1
-        )
-        self.wait(1.5)
+            # Headline avec animation typewriter
+            chars = int(len(headline) * min(1, t * 1.5))
+            text = headline[:chars]
+            font_h = _get_font(44, bold=True)
+            _draw_text_wrapped(draw, text, font_h, 80, 200, VIDEO_WIDTH - 160,
+                              fill=palette["text"], align_center=True)
 
-        # OR au centre
-        or_text = Text("OR", font_size=36, color="{palette['primary']}", weight=BOLD)
-        or_text.move_to(ORIGIN)
-        self.play(ScaleInPlace(or_text, 1.2), run_time=0.5)
-        self.wait(1)
+            # Ligne clignotante
+            if int(t * 10) % 2 == 0 and chars < len(headline):
+                try:
+                    bbox = draw.textbbox((0, 0), text, font=font_h)
+                    w = bbox[2] - bbox[0]
+                except:
+                    w = len(text) * 20
+                x = (VIDEO_WIDTH - w) // 2 + w
+                draw.rectangle([x, 200, x + 5, 250], fill=palette["primary"])
 
-        # CTA
-        cta = Text("COMMENT YOUR CHOICE!", font_size=32, color="{palette['accent']}")
-        cta.to_edge(DOWN, buff=0.5)
-        self.play(FadeIn(cta), run_time=0.8)
-        self.wait(1)
-"""
+            frames.append(np.array(img))
+
+        # Phase 3: Body (5-10s)
+        body_frames = int(5 * FPS)
+        for i in range(body_frames):
+            t = i / body_frames
+            img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+            draw = ImageDraw.Draw(img)
+
+            draw.rectangle([0, 0, VIDEO_WIDTH, 120], fill=palette["primary"])
+            font_banner = _get_font(36, bold=True)
+            _draw_text_centered(draw, "🚨 BREAKING NEWS", font_banner, 35, VIDEO_WIDTH, fill=(255, 255, 255))
+
+            font_h = _get_font(38, bold=True)
+            _draw_text_wrapped(draw, headline, font_h, 80, 180, VIDEO_WIDTH - 160,
+                              fill=palette["text"], align_center=True)
+
+            # Body qui apparaît
+            body_alpha = min(1, (t - 0.2) * 2)
+            if body_alpha > 0:
+                font_b = _get_font(30, bold=False)
+                _draw_text_wrapped(draw, body, font_b, 100, 450, VIDEO_WIDTH - 200,
+                                  fill=palette["text"], align_center=True)
+
+            # Ticker en bas
+            ticker_text = "STAY TUNED FOR UPDATES • " * 5
+            ticker_offset = int(t * 200) % 400
+            font_ticker = _get_font(22, bold=False)
+            draw.rectangle([0, VIDEO_HEIGHT - 80, VIDEO_WIDTH, VIDEO_HEIGHT], fill=palette["secondary"])
+            _draw_text_centered(draw, ticker_text[ticker_offset:ticker_offset + 50], font_ticker,
+                               VIDEO_HEIGHT - 55, VIDEO_WIDTH, fill=palette["accent"])
+
+            frames.append(np.array(img))
+
+        # Remplir le reste
+        while len(frames) < int(duration * FPS):
+            frames.append(frames[-1] if frames else np.zeros((VIDEO_HEIGHT, VIDEO_WIDTH, 3), dtype=np.uint8))
+
+        return frames[:int(duration * FPS)]
 
     @staticmethod
-    def generate_text_message_scene(messages: List[Dict], palette: dict, duration: int = 30) -> str:
-        """Scène conversation SMS avec bulles progressives."""
-        messages_code = ""
-        for msg in messages:
+    def generate_wyr_frames(option_a, option_b, palette, duration=30):
+        """Génère des frames Would You Rather."""
+        frames = []
+
+        # Phase 1: Titre (0-2s)
+        title_frames = int(2 * FPS)
+        for i in range(title_frames):
+            t = i / title_frames
+            img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+            draw = ImageDraw.Draw(img)
+
+            font = _get_font(52, bold=True)
+            _draw_text_centered(draw, "🤔 WOULD YOU RATHER?", font, 
+                               VIDEO_HEIGHT // 2 - 100, VIDEO_WIDTH, fill=palette["primary"])
+
+            frames.append(np.array(img))
+
+        # Phase 2: Options split screen (2-8s)
+        split_frames = int(6 * FPS)
+        for i in range(split_frames):
+            t = i / split_frames
+            img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+            draw = ImageDraw.Draw(img)
+
+            # Demi-haut option A
+            draw.rectangle([0, 0, VIDEO_WIDTH, VIDEO_HEIGHT // 2], fill=palette["secondary"])
+
+            # Demi-bas option B
+            draw.rectangle([0, VIDEO_HEIGHT // 2, VIDEO_WIDTH, VIDEO_HEIGHT], fill=palette["accent"])
+
+            # Ligne de séparation
+            draw.rectangle([0, VIDEO_HEIGHT // 2 - 5, VIDEO_WIDTH, VIDEO_HEIGHT // 2 + 5], 
+                         fill=(255, 255, 255))
+
+            # Option A
+            font_a = _get_font(44, bold=True)
+            _draw_text_centered(draw, "A", font_a, VIDEO_HEIGHT // 4 - 80, VIDEO_WIDTH, fill=(255, 255, 255))
+
+            font_a_text = _get_font(32, bold=False)
+            _draw_text_wrapped(draw, option_a, font_a_text, 100, VIDEO_HEIGHT // 4 + 20,
+                              VIDEO_WIDTH - 200, fill=(255, 255, 255), align_center=True)
+
+            # Option B
+            font_b = _get_font(44, bold=True)
+            _draw_text_centered(draw, "B", font_b, VIDEO_HEIGHT * 3 // 4 - 80, VIDEO_WIDTH, fill=(255, 255, 255))
+
+            font_b_text = _get_font(32, bold=False)
+            _draw_text_wrapped(draw, option_b, font_b_text, 100, VIDEO_HEIGHT * 3 // 4 + 20,
+                              VIDEO_WIDTH - 200, fill=(255, 255, 255), align_center=True)
+
+            # OR au centre
+            font_or = _get_font(36, bold=True)
+            _draw_text_centered(draw, "OR", font_or, VIDEO_HEIGHT // 2 - 25, VIDEO_WIDTH, 
+                               fill=(255, 255, 255))
+
+            frames.append(np.array(img))
+
+        # Phase 3: CTA (8-10s)
+        cta_frames = int(2 * FPS)
+        for i in range(cta_frames):
+            t = i / cta_frames
+            img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+            draw = ImageDraw.Draw(img)
+
+            font = _get_font(48, bold=True)
+            _draw_text_centered(draw, "COMMENT YOUR CHOICE!", font,
+                               VIDEO_HEIGHT // 2 - 50, VIDEO_WIDTH, fill=palette["primary"])
+
+            font_sub = _get_font(30, bold=False)
+            _draw_text_centered(draw, "A or B?", font_sub, VIDEO_HEIGHT // 2 + 50,
+                               VIDEO_WIDTH, fill=palette["text"])
+
+            frames.append(np.array(img))
+
+        # Remplir
+        while len(frames) < int(duration * FPS):
+            frames.append(frames[-1] if frames else np.zeros((VIDEO_HEIGHT, VIDEO_WIDTH, 3), dtype=np.uint8))
+
+        return frames[:int(duration * FPS)]
+
+    @staticmethod
+    def generate_text_message_frames(messages, palette, duration=30):
+        """Génère des frames conversation SMS."""
+        frames = []
+        msg_duration = duration / max(len(messages), 1)
+
+        for idx, msg in enumerate(messages):
             sender = msg.get("sender", "A")
-            text = _escape_string(msg.get("text", ""))
-            messages_code += f'            ("{sender}", "{text}"),\n'
-
-        return f"""
-from manim import *
-
-class GeneratedScene(Scene):
-    def construct(self):
-        self.camera.background_color = "{palette['bg']}"
-
-        # Header
-        header = Rectangle(height=1, width=15, color="{palette['secondary']}", fill_opacity=1)
-        header.set_fill("{palette['secondary']}")
-        header.to_edge(UP, buff=0)
-
-        header_text = Text("NEW MESSAGES", font_size=32, color="{palette['text']}")
-        header_text.move_to(header.get_center())
-
-        self.play(FadeIn(header), Write(header_text), run_time=0.6)
-
-        # Messages
-        messages = [
-{messages_code}        ]
-
-        bubble_a_color = "{palette['primary']}"
-        bubble_b_color = "{palette['secondary']}"
-
-        y_pos = 2.5
-        for sender, text in messages:
+            text = msg.get("text", "")
             is_a = sender == "A"
-            color = bubble_a_color if is_a else bubble_b_color
 
-            msg_text = Text(text, font_size=26, color="{palette['text']}")
-            msg_text.scale(0.8)
+            msg_frames = int(msg_duration * FPS)
+            for i in range(msg_frames):
+                t = i / msg_frames
+                img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+                draw = ImageDraw.Draw(img)
 
-            # Bulle
-            bubble = RoundedRectangle(
-                height=msg_text.height + 0.4,
-                width=msg_text.width + 0.6,
-                corner_radius=0.2,
-                color=color,
-                fill_opacity=1
-            )
-            bubble.set_fill(color)
+                # Header
+                draw.rectangle([0, 0, VIDEO_WIDTH, 130], fill=palette["secondary"])
+                font_header = _get_font(32, bold=True)
+                _draw_text_centered(draw, "💬 NEW MESSAGES", font_header, 50, VIDEO_WIDTH, fill=(255, 255, 255))
 
-            x_pos = 3 if is_a else -3
-            bubble.move_to([x_pos, y_pos, 0])
-            msg_text.move_to(bubble.get_center())
+                # Messages précédents visibles
+                visible = messages[max(0, idx - 3):idx + 1]
+                y = 180
 
-            self.play(
-                FadeIn(bubble),
-                Write(msg_text),
-                run_time=0.8
-            )
+                for v_idx, v_msg in enumerate(visible):
+                    v_sender = v_msg.get("sender", "A")
+                    v_text = v_msg.get("text", "")
+                    v_is_a = v_sender == "A"
 
-            y_pos -= 1.2
-            self.wait(0.3)
+                    # Animation d'entrée pour le dernier message
+                    if v_idx == len(visible) - 1:
+                        enter_t = min(1, t * 3)
+                        x_offset = int((1 - enter_t) * 200) if v_is_a else int((1 - enter_t) * -200)
+                    else:
+                        x_offset = 0
 
-        self.wait(1)
-"""
+                    color = palette["primary"] if v_is_a else palette["secondary"]
+
+                    # Bulle
+                    bubble_w = min(700, VIDEO_WIDTH - 200)
+                    bubble_h = 80
+                    x = VIDEO_WIDTH - 80 - bubble_w + x_offset if v_is_a else 80 + x_offset
+
+                    draw.rounded_rectangle([x, y, x + bubble_w, y + bubble_h], 
+                                         radius=25, fill=color)
+
+                    font_msg = _get_font(26, bold=False)
+                    _draw_text_wrapped(draw, v_text, font_msg, x + 20, y + 15, bubble_w - 40,
+                                      fill=(255, 255, 255), align_center=False)
+
+                    y += bubble_h + 20
+
+                frames.append(np.array(img))
+
+        return frames
 
     @staticmethod
-    def generate_epic_quiz_scene(title: str, rounds: List[Dict], language: str, 
-                                  palette: dict, duration: int = 30) -> str:
-        """Scène Epic Quiz 3 rounds avec difficulté croissante."""
-        title_esc = _escape_string(title)
+    def generate_epic_quiz_frames(title, rounds, language, palette, duration=30):
+        """Génère des frames Epic Quiz 3 rounds."""
+        frames = []
+        round_duration = (duration - 4) / max(len(rounds), 1)
 
-        rounds_code = ""
-        for r in rounds:
-            q = _escape_string(r["question"])
-            ca = _escape_string(r["correct_answer"])
-            exp = _escape_string(r.get("explanation", ""))
-            diff = r.get("difficulty", "medium")
-            rn = r["round_num"]
+        # Intro (2s)
+        intro_frames = int(2 * FPS)
+        for i in range(intro_frames):
+            t = i / intro_frames
+            img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+            draw = ImageDraw.Draw(img)
 
-            diff_colors = {"easy": "#27ae60", "medium": "#e67e22", "hard": "#c0392b"}
-            diff_color = diff_colors.get(diff, "#e67e22")
+            # Titre épique avec glow
+            glow = int(math.sin(t * math.pi * 2) * 20)
+            font = _get_font(48, bold=True)
+            _draw_text_centered(draw, title, font, VIDEO_HEIGHT // 2 - 100, 
+                               VIDEO_WIDTH, fill=tuple(min(255, c + glow) for c in palette["primary"]))
 
-            options = r.get("options", [])
-            if options:
-                opts_esc = [_escape_string(o) for o in options]
-                opts_code = ', '.join(f'"{o}"' for o in opts_esc)
-                has_options = "True"
-            else:
-                opts_code = ""
-                has_options = "False"
+            font_sub = _get_font(28, bold=False)
+            _draw_text_centered(draw, "3 ROUNDS • DIFFICULTY RISING", font_sub,
+                               VIDEO_HEIGHT // 2 + 50, VIDEO_WIDTH, fill=palette["text"])
 
-            rounds_code += f"""
-        # Round {rn}
-        round_title = Text(f"LEVEL {rn} - {diff.upper()}", font_size=36, color="{diff_color}", weight=BOLD)
-        self.play(Write(round_title), run_time=0.8)
-        self.wait(0.2)
-        self.play(round_title.animate.to_edge(UP, buff=0.5).scale(0.6), run_time=0.5)
+            frames.append(np.array(img))
 
-        question = Text("{q}", font_size=38, color="{palette['text']}", weight=BOLD)
-        question.scale(0.85)
-        self.play(Write(question), run_time=1.2)
+        # Rounds
+        for r_idx, r in enumerate(rounds):
+            difficulty = r.get("difficulty", "medium")
+            diff_colors = {
+                "easy": (39, 174, 96),
+                "medium": (230, 126, 34),
+                "hard": (192, 57, 43),
+            }
+            diff_color = diff_colors.get(difficulty, palette["primary"])
 
-        if {has_options}:
-            options = [{opts_code}]
-            labels = ["A", "B", "C", "D"]
-            opt_objs = []
-            for i, opt in enumerate(options):
-                label = Text(labels[i], font_size=28, color="{palette['primary']}")
-                text = Text(opt, font_size=26, color="{palette['text']}")
-                row = VGroup(label, text).arrange(RIGHT, buff=0.3)
-                opt_objs.append(row)
-            opts_group = VGroup(*opt_objs)
-            opts_group.arrange(DOWN, buff=0.25, aligned_edge=LEFT)
-            opts_group.shift(DOWN * 0.5)
-            self.play(LaggedStart(*[FadeIn(o) for o in opt_objs], lag_ratio=0.2))
-            self.wait(1)
+            round_frames = int(round_duration * FPS)
+            for i in range(round_frames):
+                t = i / round_frames
+                img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+                draw = ImageDraw.Draw(img)
 
-        self.wait(0.5)
-        self.play(FadeOut(question), FadeOut(opts_group) if {has_options} else FadeOut(question), run_time=0.4)
+                # Bandeau difficulté
+                draw.rectangle([0, 0, VIDEO_WIDTH, 100], fill=diff_color)
+                font_level = _get_font(32, bold=True)
+                _draw_text_centered(draw, f"ROUND {r['round_num']} • {difficulty.upper()}", 
+                                   font_level, 30, VIDEO_WIDTH, fill=(255, 255, 255))
 
-        # Révélation
-        reveal = Text("3... 2... 1...", font_size=32, color="{palette['primary']}")
-        self.play(Write(reveal), run_time=0.8)
-        self.wait(0.3)
-        self.play(FadeOut(reveal), run_time=0.3)
+                # Question
+                font_q = _get_font(36, bold=True)
+                _draw_text_wrapped(draw, r["question"], font_q, 80, 180,
+                                  VIDEO_WIDTH - 160, fill=palette["text"], align_center=True)
 
-        answer = Text(f"ANSWER: {ca}", font_size=36, color="{palette['accent']}", weight=BOLD)
-        self.play(ScaleInPlace(answer, 1.1), run_time=0.8)
-        self.wait(0.5)
+                # Options si trivia
+                if r.get("options"):
+                    labels = ["A", "B", "C", "D"]
+                    y_opt = 500
+                    for j, opt in enumerate(r["options"][:4]):
+                        draw.rounded_rectangle([100, y_opt, VIDEO_WIDTH - 100, y_opt + 120],
+                                             radius=15, fill=palette["secondary"], 
+                                             outline=palette["primary"], width=2)
+                        font_opt = _get_font(28, bold=False)
+                        _draw_text_wrapped(draw, f"{labels[j]}. {opt}", font_opt,
+                                          130, y_opt + 25, VIDEO_WIDTH - 260,
+                                          fill=palette["text"], align_center=False)
+                        y_opt += 150
 
-        if "{exp}":
-            exp_text = Text("{exp}", font_size=24, color="#aaaaaa")
-            exp_text.next_to(answer, DOWN, buff=0.3)
-            self.play(FadeIn(exp_text), run_time=0.5)
-            self.wait(0.5)
+                # Compte à rebours
+                if t > 0.7:
+                    countdown_t = (t - 0.7) / 0.3
+                    font_cd = _get_font(60, bold=True)
+                    cd_text = "3..." if countdown_t < 0.33 else ("2..." if countdown_t < 0.66 else "1...")
+                    _draw_text_centered(draw, cd_text, font_cd, VIDEO_HEIGHT - 200,
+                                       VIDEO_WIDTH, fill=palette["primary"])
 
-        self.play(FadeOut(answer), FadeOut(exp_text) if "{exp}" else FadeOut(answer), run_time=0.4)
-        self.wait(0.2)
-"""
+                frames.append(np.array(img))
 
-        return f"""
-from manim import *
+            # Révélation (1s)
+            reveal_frames = int(1 * FPS)
+            for i in range(reveal_frames):
+                t = i / reveal_frames
+                img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+                draw = ImageDraw.Draw(img)
 
-class GeneratedScene(Scene):
-    def construct(self):
-        self.camera.background_color = "{palette['bg']}"
+                draw.rectangle([0, 0, VIDEO_WIDTH, 100], fill=diff_color)
+                font_level = _get_font(32, bold=True)
+                _draw_text_centered(draw, f"ROUND {r['round_num']} • ANSWER", 
+                                   font_level, 30, VIDEO_WIDTH, fill=(255, 255, 255))
 
-        # Titre épique
-        title = Text("{title_esc}", font_size=50, color="{palette['primary']}", weight=BOLD)
-        self.play(Write(title), run_time=1.2)
-        self.wait(0.3)
-        self.play(title.animate.to_edge(UP, buff=0.4).scale(0.6), run_time=0.7)
+                # Réponse
+                font_ans = _get_font(44, bold=True)
+                _draw_text_centered(draw, f"✓ {r['correct_answer']}", font_ans,
+                                   VIDEO_HEIGHT // 2 - 50, VIDEO_WIDTH, fill=palette["accent"])
 
-        # Sous-titre
-        subtitle = Text("3 ROUNDS - DIFFICULTY RISING", font_size=28, color="#aaaaaa")
-        subtitle.next_to(title, DOWN, buff=0.2)
-        self.play(FadeIn(subtitle), run_time=0.6)
-        self.wait(0.3)
-        self.play(FadeOut(subtitle), run_time=0.3)
+                if r.get("explanation"):
+                    font_exp = _get_font(26, bold=False)
+                    _draw_text_wrapped(draw, r["explanation"], font_exp, 100,
+                                      VIDEO_HEIGHT // 2 + 80, VIDEO_WIDTH - 200,
+                                      fill=palette["text"], align_center=True)
 
-{rounds_code}
+                frames.append(np.array(img))
 
-        # Outro
-        outro = Text("HOW MANY DID YOU GET RIGHT?", font_size=36, color="{palette['primary']}", weight=BOLD)
-        self.play(Write(outro), run_time=0.8)
-        self.wait(0.3)
+        # Outro (2s)
+        outro_frames = int(2 * FPS)
+        for i in range(outro_frames):
+            t = i / outro_frames
+            img = Image.new("RGB", (VIDEO_WIDTH, VIDEO_HEIGHT), color=palette["bg"])
+            draw = ImageDraw.Draw(img)
 
-        cta = Text("COMMENT YOUR SCORE!", font_size=30, color="{palette['accent']}")
-        cta.next_to(outro, DOWN, buff=0.3)
-        self.play(FadeIn(cta), run_time=0.6)
-        self.wait(1)
-"""
+            font = _get_font(44, bold=True)
+            _draw_text_centered(draw, "HOW MANY DID YOU GET?", font,
+                               VIDEO_HEIGHT // 2 - 80, VIDEO_WIDTH, fill=palette["primary"])
+
+            font_sub = _get_font(32, bold=False)
+            _draw_text_centered(draw, "Comment your score!", font_sub,
+                               VIDEO_HEIGHT // 2 + 50, VIDEO_WIDTH, fill=palette["text"])
+
+            frames.append(np.array(img))
+
+        return frames
 
 
 class VideoAnimator:
-    """Orchestrateur principal des animations 2D motion graphics."""
+    """Orchestrateur principal des animations 2D."""
 
     @staticmethod
     def create_animation(format_type: str, content: dict, language: str = "en",
                          output_path: str = None) -> Optional[str]:
-        """Crée une animation selon le format et retourne le chemin vidéo."""
+        """Crée une animation et retourne le chemin vidéo."""
         if not output_path:
             output_path = os.path.join(OUTPUT_DIR, "animated_video.mp4")
 
         Config.ensure_dirs()
         palette = PALETTES.get(format_type, PALETTES["facts"])
-        generator = ManimSceneGenerator()
+        generator = AnimatedFrameGenerator()
 
-        # Générer le code de la scène
+        Logger.info(f"Generating {format_type} animation frames...")
+
+        # Générer les frames
         if format_type == "facts":
-            scene_code = generator.generate_facts_scene(
+            frames = generator.generate_facts_frames(
                 title=content.get("title", "Did You Know?"),
                 facts=content.get("facts", [content.get("narration", "")]),
                 palette=palette
             )
         elif format_type == "quiz":
-            scene_code = generator.generate_quiz_scene(
+            frames = generator.generate_quiz_frames(
                 question=content["question"],
                 options=content["options"],
                 correct_index=content["correct_index"],
@@ -558,86 +864,72 @@ class VideoAnimator:
                 palette=palette
             )
         elif format_type == "ranking":
-            scene_code = generator.generate_ranking_scene(
+            frames = generator.generate_ranking_frames(
                 title=content["title"],
                 items=content["items"],
                 palette=palette
             )
         elif format_type == "news":
-            scene_code = generator.generate_news_scene(
+            frames = generator.generate_news_frames(
                 headline=content["headline"],
                 body=content["body"],
                 palette=palette
             )
         elif format_type == "would_you_rather":
-            scene_code = generator.generate_wyr_scene(
+            frames = generator.generate_wyr_frames(
                 option_a=content["option_a"],
                 option_b=content["option_b"],
                 palette=palette
             )
         elif format_type == "text_message":
-            scene_code = generator.generate_text_message_scene(
+            frames = generator.generate_text_message_frames(
                 messages=content["messages"],
                 palette=palette
             )
         elif format_type == "epic_quiz":
-            scene_code = generator.generate_epic_quiz_scene(
+            frames = generator.generate_epic_quiz_frames(
                 title=content["title"],
                 rounds=content["rounds"],
                 language=language,
                 palette=palette
             )
         else:
-            scene_code = generator.generate_facts_scene(
+            frames = generator.generate_facts_frames(
                 title=content.get("topic", "Fact"),
                 facts=[content.get("narration", "")],
                 palette=palette
             )
 
-        # Rendu Manim
-        return VideoAnimator._render_manim(scene_code, output_path)
+        if not frames:
+            Logger.error("No frames generated")
+            return None
 
-    @staticmethod
-    def _render_manim(scene_code: str, output_path: str) -> Optional[str]:
-        """Rend une scène Manim en vidéo MP4."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            scene_file = os.path.join(tmpdir, "scene.py")
-            with open(scene_file, "w", encoding="utf-8") as f:
-                f.write(scene_code)
+        # Créer la vidéo avec MoviePy
+        Logger.info(f"Creating video from {len(frames)} frames...")
+        try:
+            from moviepy.editor import ImageSequenceClip
 
-            Logger.info("Rendering Manim animation (this may take a few minutes)...")
+            clip = ImageSequenceClip(frames, fps=FPS)
 
-            # Rendu Manim en qualité médium (rapide)
-            cmd = [
-                "manim", "-pql",
-                "--media_dir", tmpdir,
-                scene_file,
-                "GeneratedScene"
-            ]
+            quality = Config.quality_settings()
+            clip.write_videofile(
+                output_path,
+                fps=FPS,
+                codec="libx264",
+                bitrate=quality["bitrate"],
+                threads=2,
+                preset=quality["preset"],
+                verbose=False,
+                logger=None
+            )
+            clip.close()
 
-            try:
-                result = subprocess.run(
-                    cmd, capture_output=True, text=True, timeout=600
-                )
+            if os.path.exists(output_path) and os.path.getsize(output_path) > 1024:
+                size = os.path.getsize(output_path) / (1024 * 1024)
+                Logger.success(f"Animation video saved: {size:.2f} MB")
+                return output_path
 
-                if result.returncode != 0:
-                    Logger.error(f"Manim render failed: {result.stderr[:500]}")
-                    return None
-
-                # Trouver le fichier vidéo généré
-                video_base = os.path.join(tmpdir, "videos", "scene")
-                for root, dirs, files in os.walk(video_base):
-                    for f in files:
-                        if f.endswith(".mp4"):
-                            src = os.path.join(root, f)
-                            import shutil
-                            shutil.copy2(src, output_path)
-                            Logger.success(f"Animation rendered: {output_path}")
-                            return output_path
-
-            except subprocess.TimeoutExpired:
-                Logger.error("Manim render timed out (>10 min)")
-            except Exception as e:
-                Logger.error(f"Manim render error: {e}")
+        except Exception as e:
+            Logger.error(f"Error creating video: {e}")
 
         return None
