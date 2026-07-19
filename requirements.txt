@@ -5,9 +5,8 @@ numpy==1.24.3
 python-dotenv==1.0.0
 schedule==1.2.1
 
-# Video & Animation
+# Video
 moviepy==1.0.3
-manim==0.18.1
 
 # TTS (open source)
 piper-tts==1.2.0
