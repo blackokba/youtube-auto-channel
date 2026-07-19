@@ -276,3 +276,159 @@ def generate_news_content(topic, language="ar"):
         data["narration"] = f"{data['headline']}. {data['body']}"
 
     return data
+
+
+# --------------------------------------------------------------------- #
+# Epic Quiz - 3 rounds, mixing trivia + math, difficulty rises each round
+# --------------------------------------------------------------------- #
+import random as _random
+
+# Math questions are generated locally (not by AI) so the answer is always
+# 100% correct - wrong arithmetic in a "legendary" quiz would kill trust fast.
+def _generate_math_question(difficulty):
+    if difficulty == "easy":
+        a, b = _random.randint(2, 20), _random.randint(2, 20)
+        op = _random.choice(["+", "-"])
+        if op == "-" and b > a:
+            a, b = b, a
+        answer = a + b if op == "+" else a - b
+        question = f"{a} {op} {b} = ?"
+    elif difficulty == "medium":
+        op = _random.choice(["x", "/"])
+        if op == "/":
+            b = _random.randint(2, 12)
+            answer = _random.randint(2, 12)
+            a = b * answer
+        else:
+            a, b = _random.randint(3, 15), _random.randint(3, 15)
+            answer = a * b
+        question = f"{a} {op} {b} = ?"
+    else:  # hard
+        pattern = _random.choice(["mul_add", "percent"])
+        if pattern == "mul_add":
+            a, b, c = _random.randint(2, 15), _random.randint(2, 15), _random.randint(1, 30)
+            answer = a * b + c
+            question = f"({a} x {b}) + {c} = ?"
+        else:
+            pct = _random.choice([10, 20, 25, 50, 75])
+            base = _random.randint(20, 200)
+            answer = int(base * pct / 100)
+            question = f"{pct}% of {base} = ?"
+    return {"question": question, "options": None, "correct_index": None, "correct_answer": str(answer), "explanation": ""}
+
+
+_EPIC_TRIVIA_BANK = {
+    "ar": [
+        {"difficulty": "easy", "question": "كم عدد أيام الأسبوع؟", "options": ["5", "6", "7", "8"], "correct_index": 2, "explanation": "الأسبوع يتكون من 7 أيام."},
+        {"difficulty": "easy", "question": "ما هو أكبر كوكب في المجموعة الشمسية؟", "options": ["الأرض", "المشتري", "زحل", "المريخ"], "correct_index": 1, "explanation": "المشتري هو أكبر كواكب المجموعة الشمسية."},
+        {"difficulty": "medium", "question": "ما هي عاصمة اليابان؟", "options": ["بكين", "سيول", "طوكيو", "بانكوك"], "correct_index": 2, "explanation": "طوكيو هي عاصمة اليابان."},
+        {"difficulty": "medium", "question": "كم عدد عظام جسم الإنسان البالغ؟", "options": ["106", "206", "306", "406"], "correct_index": 1, "explanation": "جسم الإنسان البالغ يحتوي على 206 عظمة."},
+        {"difficulty": "hard", "question": "في أي عام انتهت الحرب العالمية الثانية؟", "options": ["1943", "1945", "1947", "1950"], "correct_index": 1, "explanation": "انتهت الحرب العالمية الثانية عام 1945."},
+        {"difficulty": "hard", "question": "ما هو أسرع حيوان بري في العالم؟", "options": ["الأسد", "الفهد", "النمر", "الحصان"], "correct_index": 1, "explanation": "الفهد هو أسرع حيوان بري."},
+    ],
+    "en": [
+        {"difficulty": "easy", "question": "How many days are in a week?", "options": ["5", "6", "7", "8"], "correct_index": 2, "explanation": "A week has 7 days."},
+        {"difficulty": "easy", "question": "What is the largest planet in our solar system?", "options": ["Earth", "Jupiter", "Saturn", "Mars"], "correct_index": 1, "explanation": "Jupiter is the largest planet."},
+        {"difficulty": "medium", "question": "What is the capital of Japan?", "options": ["Beijing", "Seoul", "Tokyo", "Bangkok"], "correct_index": 2, "explanation": "Tokyo is the capital of Japan."},
+        {"difficulty": "medium", "question": "How many bones does an adult human have?", "options": ["106", "206", "306", "406"], "correct_index": 1, "explanation": "An adult human has 206 bones."},
+        {"difficulty": "hard", "question": "In what year did World War II end?", "options": ["1943", "1945", "1947", "1950"], "correct_index": 1, "explanation": "World War II ended in 1945."},
+        {"difficulty": "hard", "question": "What is the fastest land animal?", "options": ["Lion", "Cheetah", "Tiger", "Horse"], "correct_index": 1, "explanation": "The cheetah is the fastest land animal."},
+    ],
+}
+
+_EPIC_TITLES = {
+    "ar": "🏆 التحدي الأسطوري 🏆",
+    "en": "🏆 THE ULTIMATE QUIZ CHALLENGE 🏆",
+    "fr": "🏆 LE DEFI ULTIME 🏆",
+    "es": "🏆 EL DESAFIO DEFINITIVO 🏆",
+    "de": "🏆 DIE ULTIMATIVE HERAUSFORDERUNG 🏆",
+    "pt": "🏆 O DESAFIO DEFINITIVO 🏆",
+    "it": "🏆 LA SFIDA SUPREMA 🏆",
+}
+
+_EPIC_PHRASES = {
+    "ar": {"level": "المستوى", "countdown": "3... 2... 1...", "answer_is": "الإجابة هي", "outro": "كم سؤال جاوبته صح؟ اكتب نتيجتك في التعليقات!"},
+    "en": {"level": "Level", "countdown": "3... 2... 1...", "answer_is": "The answer is", "outro": "How many did you get right? Comment your score below!"},
+    "fr": {"level": "Niveau", "countdown": "3... 2... 1...", "answer_is": "La reponse est", "outro": "Combien avez-vous eu de bonnes reponses ? Dites-le en commentaire !"},
+    "es": {"level": "Nivel", "countdown": "3... 2... 1...", "answer_is": "La respuesta es", "outro": "¿Cuantas acertaste? ¡Comenta tu puntaje!"},
+    "de": {"level": "Level", "countdown": "3... 2... 1...", "answer_is": "Die Antwort ist", "outro": "Wie viele hattest du richtig? Schreib deine Punktzahl in die Kommentare!"},
+    "pt": {"level": "Nivel", "countdown": "3... 2... 1...", "answer_is": "A resposta e", "outro": "Quantas voce acertou? Comente sua pontuacao!"},
+    "it": {"level": "Livello", "countdown": "3... 2... 1...", "answer_is": "La risposta e", "outro": "Quante hai indovinato? Commenta il tuo punteggio!"},
+}
+
+
+def _generate_trivia_round(topic, language, difficulty, avoid_questions):
+    language_name = _LANGUAGE_NAMES.get(language, language)
+    difficulty_desc = {
+        "easy": "very easy, well-known",
+        "medium": "moderately challenging",
+        "hard": "hard but verifiable",
+    }.get(difficulty, "moderately challenging")
+    avoid_text = "; ".join(avoid_questions) if avoid_questions else "none"
+    prompt = (
+        f'Create a {difficulty_desc} multiple-choice trivia question in {language_name}, '
+        f'loosely related to "{topic}" or general knowledge if that fits better. '
+        f'Avoid repeating these already-used questions: {avoid_text}. '
+        'Reply with ONLY valid JSON, no markdown fences: '
+        '{"question": "...", "options": ["...", "...", "...", "..."], "correct_index": 0, '
+        '"explanation": "one short sentence"}'
+    )
+    data = _ask_gemini_json(prompt)
+    if _valid_quiz(data):
+        return data
+
+    bank = _EPIC_TRIVIA_BANK.get(language, _EPIC_TRIVIA_BANK["en"])
+    candidates = [q for q in bank if q["difficulty"] == difficulty and q["question"] not in avoid_questions]
+    if not candidates:
+        candidates = [q for q in bank if q["difficulty"] == difficulty] or bank
+    return dict(_random.choice(candidates))
+
+
+def generate_epic_quiz_content(topic, language="ar", num_rounds=3):
+    """3-round quiz: difficulty rises each round, and rounds mix trivia +
+    guaranteed-correct math (at least one of each when num_rounds >= 2)."""
+    difficulties = ["easy", "medium", "hard"][:num_rounds]
+
+    types = ["trivia"] * num_rounds
+    if num_rounds >= 2:
+        types[_random.randint(0, num_rounds - 1)] = "math"
+
+    phrases = _EPIC_PHRASES.get(language, _EPIC_PHRASES["en"])
+    rounds = []
+    used_questions = []
+    narration_parts = [_EPIC_TITLES.get(language, _EPIC_TITLES["en"])]
+
+    for i, (difficulty, kind) in enumerate(zip(difficulties, types)):
+        round_num = i + 1
+        if kind == "math":
+            q = _generate_math_question(difficulty)
+            question, options, correct_index = q["question"], None, None
+            correct_answer, explanation = q["correct_answer"], ""
+        else:
+            tq = _generate_trivia_round(topic, language, difficulty, used_questions)
+            used_questions.append(tq["question"])
+            question = tq["question"]
+            options = tq["options"]
+            correct_index = tq["correct_index"]
+            correct_answer = options[correct_index]
+            explanation = tq.get("explanation", "")
+
+        rounds.append({
+            "round_num": round_num, "difficulty": difficulty, "type": kind,
+            "question": question, "options": options, "correct_index": correct_index,
+            "correct_answer": correct_answer, "explanation": explanation,
+        })
+
+        options_text = (". ".join(options) + ". ") if options else ""
+        narration_parts.append(
+            f"{phrases['level']} {round_num}. {question} {options_text}"
+            f"{phrases['countdown']} {phrases['answer_is']}: {correct_answer}. {explanation}"
+        )
+
+    narration_parts.append(phrases["outro"])
+
+    return {
+        "title": _EPIC_TITLES.get(language, _EPIC_TITLES["en"]),
+        "rounds": rounds,
+        "narration": " ".join(narration_parts),
+    }

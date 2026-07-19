@@ -16,11 +16,11 @@ from .logger import Logger
 from .gemini_integration import generate_story_with_gemini
 from .content_types import (
     generate_quiz_content, generate_wyr_content, generate_ranking_content,
-    generate_text_message_content, generate_news_content,
+    generate_text_message_content, generate_news_content, generate_epic_quiz_content,
 )
 from .visual_formats import (
     render_quiz_frames, render_wyr_frames, render_ranking_frames,
-    render_text_message_frames, render_news_frames,
+    render_text_message_frames, render_news_frames, render_epic_quiz_frames,
 )
 
 Config.ensure_dirs()
@@ -81,6 +81,7 @@ FORMAT_HASHTAGS = {
     "ranking": "#top5 #ranking #countdown",
     "text_message": "#storytime #texts",
     "news": "#news #breakingnews",
+    "epic_quiz": "#quiz #quiztime #challenge #ultimatequiz",
 }
 
 FORMAT_TITLE_PREFIX = {
@@ -90,6 +91,7 @@ FORMAT_TITLE_PREFIX = {
     "ranking": "🏆 ",
     "text_message": "💬 ",
     "news": "🚨 ",
+    "epic_quiz": "🏆 ULTIMATE QUIZ: ",
 }
 
 
@@ -407,9 +409,9 @@ class VideoGenerator:
         """Generate a complete video in the given language and format.
 
         Supported formats: facts (default), quiz, would_you_rather,
-        ranking, text_message, news. Each format has its own AI content
-        generator and visual renderer; audio (TTS) and final video assembly
-        are shared across all of them.
+        ranking, text_message, news, epic_quiz. Each format has its own AI
+        content generator and visual renderer; audio (TTS) and final video
+        assembly are shared across all of them.
         """
         try:
             Logger.info(f"Generating content for: {topic} [{language}/{format_type}]")
@@ -418,6 +420,11 @@ class VideoGenerator:
                 content = generate_quiz_content(topic, language)
                 narration = content["narration"]
                 image_paths = render_quiz_frames(content)
+
+            elif format_type == "epic_quiz":
+                content = generate_epic_quiz_content(topic, language)
+                narration = content["narration"]
+                image_paths = render_epic_quiz_frames(content, language)
 
             elif format_type == "would_you_rather":
                 content = generate_wyr_content(topic, language)

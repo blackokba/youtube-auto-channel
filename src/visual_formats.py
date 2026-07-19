@@ -185,3 +185,81 @@ def render_news_frames(content, photo_path=None):
     frames.append(_save(img, "news_2.jpg"))
 
     return frames
+
+
+# --------------------------------------------------------------------- #
+# Epic Quiz: dramatic intro -> (question -> countdown/reveal) x N rounds -> CTA
+# Difficulty rises each round (green -> orange -> red) and rounds mix
+# trivia + math, matching the round metadata from generate_epic_quiz_content.
+# --------------------------------------------------------------------- #
+DIFFICULTY_COLORS = {
+    "easy": (39, 174, 96),
+    "medium": (230, 126, 34),
+    "hard": (192, 57, 43),
+}
+
+DIFFICULTY_LABELS = {
+    "easy": {"ar": "سهل", "en": "EASY"},
+    "medium": {"ar": "متوسط", "en": "MEDIUM"},
+    "hard": {"ar": "صعب", "en": "HARD"},
+}
+
+
+def render_epic_quiz_frames(content, language="en"):
+    frames = []
+
+    # DejaVu Sans (the only font available for on-image text) has no color
+    # emoji glyphs - they'd render as empty "tofu" boxes. Emoji are fine in
+    # the YouTube title/description text, just not here.
+    title_text = "THE ULTIMATE QUIZ CHALLENGE" if language != "ar" else "التحدي الأسطوري"
+
+    # Dramatic title frame
+    img, draw = _new_canvas((18, 18, 32))
+    draw_wrapped_text(draw, title_text, get_font(58),
+                       80, VIDEO_HEIGHT // 2 - 100, VIDEO_WIDTH - 160, fill=(255, 215, 0))
+    rounds_label = "3 ROUNDS - DIFFICULTY RISING" if language != "ar" else "3 جولات - الصعوبة تتصاعد"
+    draw_wrapped_text(draw, rounds_label, get_font(34, bold=False), 80,
+                       VIDEO_HEIGHT // 2 + 140, VIDEO_WIDTH - 160)
+    frames.append(_save(img, "epic_0.jpg"))
+
+    for r in content["rounds"]:
+        difficulty = r.get("difficulty", "medium")
+        color = DIFFICULTY_COLORS.get(difficulty, PALETTE[0])
+        label = DIFFICULTY_LABELS.get(difficulty, {}).get(
+            language, DIFFICULTY_LABELS.get(difficulty, {}).get("en", difficulty.upper())
+        )
+
+        # Question frame
+        img, draw = _new_canvas(color)
+        draw_wrapped_text(draw, f"LEVEL {r['round_num']} - {label}", get_font(40), 80, 220, VIDEO_WIDTH - 160)
+        draw_wrapped_text(draw, r["question"], get_font(52), 80, VIDEO_HEIGHT // 2 - 60, VIDEO_WIDTH - 160)
+        if r["type"] == "trivia" and r.get("options"):
+            labels = ["A", "B", "C", "D"]
+            y = VIDEO_HEIGHT // 2 + 220
+            for i, opt in enumerate(r["options"][:4]):
+                draw_wrapped_text(draw, f"{labels[i]}. {opt}", get_font(36, bold=False),
+                                   80, y, VIDEO_WIDTH - 160, align_center=False)
+                y += 150
+        frames.append(_save(img, f"epic_{r['round_num']}_q.jpg"))
+
+        # Countdown / reveal frame
+        countdown_text = "3... 2... 1..." if language != "ar" else "3... 2... 1..."
+        reveal_color = tuple(min(c + 25, 255) for c in color)
+        img, draw = _new_canvas(reveal_color)
+        draw_wrapped_text(draw, countdown_text, get_font(40), 80, 240, VIDEO_WIDTH - 160)
+        answer_label = "CORRECT:" if language != "ar" else "الإجابة الصحيحة:"
+        draw_wrapped_text(draw, f"{answer_label} {r['correct_answer']}", get_font(50), 80, VIDEO_HEIGHT // 2, VIDEO_WIDTH - 160)
+        if r.get("explanation"):
+            draw_wrapped_text(draw, r["explanation"], get_font(32, bold=False),
+                               80, VIDEO_HEIGHT // 2 + 220, VIDEO_WIDTH - 160)
+        frames.append(_save(img, f"epic_{r['round_num']}_a.jpg"))
+
+    # Outro / CTA
+    img, draw = _new_canvas((18, 18, 32))
+    outro = "HOW MANY DID YOU GET RIGHT?" if language != "ar" else "كم سؤال جاوبته صح؟"
+    cta = "COMMENT YOUR SCORE" if language != "ar" else "اكتب نتيجتك في التعليقات"
+    draw_wrapped_text(draw, outro, get_font(50), 80, VIDEO_HEIGHT // 2 - 80, VIDEO_WIDTH - 160, fill=(255, 215, 0))
+    draw_wrapped_text(draw, cta, get_font(38, bold=False), 80, VIDEO_HEIGHT // 2 + 120, VIDEO_WIDTH - 160)
+    frames.append(_save(img, "epic_outro.jpg"))
+
+    return frames

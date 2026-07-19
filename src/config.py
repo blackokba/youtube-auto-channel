@@ -17,7 +17,7 @@ class Config:
     # facts (default trivia style), quiz, would_you_rather, ranking,
     # text_message, news
     VIDEO_FORMATS = [f.strip() for f in os.getenv(
-        "VIDEO_FORMATS", "facts,quiz,would_you_rather,ranking,text_message,news"
+        "VIDEO_FORMATS", "facts,quiz,would_you_rather,ranking,text_message,news,epic_quiz"
     ).split(",") if f.strip()]
 
     # Video settings
