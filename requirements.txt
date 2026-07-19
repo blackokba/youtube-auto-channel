@@ -1,24 +1,19 @@
-edge-tts==6.1.9
-gTTS==2.3.2
-moviepy==1.0.3
-# Pinned below 10: moviepy 1.0.3 calls Image.ANTIALIAS internally, which was
-# removed in Pillow 10.0. Pillow==10.1.0 (the old pin) would crash on every
-# image resize during video generation.
-Pillow==9.5.0
+# Core
 requests==2.31.0
+Pillow==9.5.0
 numpy==1.24.3
+python-dotenv==1.0.0
+schedule==1.2.1
+
+# Video & Animation
+moviepy==1.0.3
+manim==0.18.1
+
+# TTS (open source)
+piper-tts==1.2.0
+
+# YouTube
 google-api-python-client==2.108.0
 google-auth==2.23.4
 google-auth-oauthlib==1.0.0
 google-auth-httplib2==0.1.1
-python-dotenv==1.0.0
-# Used by src/scheduler.py - was missing entirely, --schedule couldn't run
-schedule==1.2.1
-# Optional: only used if GEMINI_API_KEY is set, generator.py falls back
-# gracefully if this isn't installed
-google-generativeai==0.3.2
-# Used for live trending-topic discovery (src/topic_finder.py). Best-effort:
-# if this fails or a language/country isn't supported, the pipeline falls
-# back to AI brainstorming, then the static topics.txt list.
-pytrends==4.9.2
-

@@ -20,8 +20,7 @@ TOPICS_FILE = os.path.join(Config.BASE_DIR, "topics.txt")
 
 
 def load_topics():
-    """Load the static fallback topics from file (used only when live trends
-    and AI brainstorming both come up empty)"""
+    """Load fallback topics from file."""
     try:
         with open(TOPICS_FILE, "r", encoding="utf-8") as f:
             topics = [line.strip() for line in f if line.strip()]
@@ -29,7 +28,7 @@ def load_topics():
         return topics
     except Exception as e:
         Logger.error(f"Error loading topics: {e}")
-        return ["حقيقة غريبة عن جسم الإنسان"]
+        return ["Amazing facts about space"]
 
 
 def pick_language():
@@ -41,9 +40,7 @@ def pick_format():
 
 
 def get_next_topic(language):
-    """Find a topic for `language` via the trending-topic finder (live
-    Google Trends -> AI brainstorm -> static list), avoiding repeats within
-    that language."""
+    """Find a topic via AI or static list, avoiding repeats."""
     from src.topic_finder import find_topic
 
     all_used = []
@@ -68,7 +65,7 @@ def get_next_topic(language):
 
 
 def record_upload(video_id, title, topic, language, format_type):
-    """Append a successful upload to the history file used by --stats"""
+    """Append a successful upload to history."""
     history = []
     if os.path.exists(UPLOADED_VIDEOS_FILE):
         try:
@@ -92,10 +89,10 @@ def record_upload(video_id, title, topic, language, format_type):
 
 
 def generate_and_upload_video(topic=None, language=None, format_type=None):
-    """Generate and upload a video"""
+    """Generate and upload an animated video."""
     try:
         Logger.info("=" * 60)
-        Logger.info("🎬 Starting Video Generation")
+        Logger.info("🎬 Starting Animated Video Generation")
         Logger.info("=" * 60)
 
         if not language:
@@ -125,7 +122,8 @@ def generate_and_upload_video(topic=None, language=None, format_type=None):
             video_id = uploader.upload_video(
                 video_path=video_data["video_path"],
                 title=video_data.get("title", topic),
-                description=video_data.get("description", "")
+                description=video_data.get("description", ""),
+                tags=video_data.get("tags"),
             )
 
             if video_id:
@@ -151,34 +149,43 @@ def generate_and_upload_video(topic=None, language=None, format_type=None):
 
 
 def test_connections():
-    """Test API connections (--test)"""
+    """Test API connections."""
     print("\n" + "=" * 60)
-    print("🧪 TESTING API CONNECTIONS")
+    print("🧪 TESTING CONNECTIONS")
     print("=" * 60)
 
-    # Pexels
-    if Config.PEXELS_API_KEY:
+    # Groq
+    if Config.GROQ_API_KEY:
         try:
-            import requests
-            r = requests.get(
-                "https://api.pexels.com/v1/search",
-                headers={"Authorization": Config.PEXELS_API_KEY},
-                params={"query": "nature", "per_page": 1},
-                timeout=15,
-            )
-            print(f"Pexels API:   {'✅ OK' if r.status_code == 200 else f'❌ HTTP {r.status_code}'}")
+            from src.groq_integration import generate_story_with_groq
+            result = generate_story_with_groq("test")
+            print(f"Groq API:     {'✅ OK' if result else '❌ failed - check key/quota'}")
         except Exception as e:
-            print(f"Pexels API:   ❌ {e}")
+            print(f"Groq API:     ❌ {e}")
     else:
-        print("Pexels API:   ➖ not configured (will use generated backgrounds)")
+        print("Groq API:     ❌ not configured (will use fallback templates)")
 
-    # Gemini
-    if Config.GEMINI_API_KEY:
-        from src.gemini_integration import generate_story_with_gemini
-        result = generate_story_with_gemini("اختبار")
-        print(f"Gemini API:   {'✅ OK' if result else '❌ failed - check key/quota'}")
-    else:
-        print("Gemini API:   ➖ not configured (will use built-in stories)")
+    # Piper TTS
+    try:
+        from src.tts_engine import generate_audio
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
+            test_path = f.name
+        result = generate_audio("Hello world", test_path, "en")
+        if result and os.path.exists(result):
+            print(f"Piper TTS:    ✅ OK")
+            os.unlink(result)
+        else:
+            print(f"Piper TTS:    ❌ failed - check models installed")
+    except Exception as e:
+        print(f"Piper TTS:    ❌ {e}")
+
+    # Manim
+    try:
+        import manim
+        print(f"Manim:        ✅ OK (v{manim.__version__})")
+    except ImportError:
+        print(f"Manim:        ❌ not installed")
 
     # YouTube
     if all([Config.YOUTUBE_CLIENT_ID, Config.YOUTUBE_CLIENT_SECRET, Config.YOUTUBE_REFRESH_TOKEN]):
@@ -193,7 +200,7 @@ def test_connections():
 
     # Discord
     if Config.DISCORD_WEBHOOK_URL:
-        print("Discord:      ✅ configured (not test-pinged to avoid spamming your channel)")
+        print("Discord:      ✅ configured")
     else:
         print("Discord:      ➖ not configured")
 
@@ -201,7 +208,7 @@ def test_connections():
 
 
 def show_stats():
-    """Show channel/upload statistics (--stats)"""
+    """Show channel/upload statistics."""
     history = []
     if os.path.exists(UPLOADED_VIDEOS_FILE):
         try:
@@ -247,7 +254,7 @@ if __name__ == "__main__":
     args = sys.argv[1:]
 
     if not args or args[0] == "--once":
-        Logger.info("Generating one video...")
+        Logger.info("Generating one animated video...")
         success = generate_and_upload_video()
         sys.exit(0 if success else 1)
 
