@@ -1,5 +1,5 @@
 """Moteur TTS avec fallback intelligent.
-Priorité: Piper (offline) → gTTS (cloud gratuit) → Audio silencieux (dernier recours)
+Priorité: Piper (offline) → gTTS (cloud gratuit) → Audio silencieux
 """
 import os
 import subprocess
@@ -11,39 +11,32 @@ from typing import Optional
 from .config import Config
 from .logger import Logger
 
-# Mapping langue -> modèle Piper (seulement ceux qui existent réellement sur HuggingFace)
+# Mapping langue -> (repo HF, nom_fichier)
+# Les modèles sont sur différents repos HF - certains sur rhasspy, d'autres sur Trelis
 PIPER_MODELS = {
-    "ar": "ar_JO-kareem-medium",
-    "en": "en_US-lessac-medium",
-    "fr": "fr_FR-siwis-medium",
-    "es": "es_ES-davefx-medium",
-    "de": "de_DE-thorsten-medium",
-    "pt": "pt_BR-faber-medium",
-    "it": "it_IT-riccardo-x_low",
-    # "ja": pas de modèle fiable sur HF
-    # "zh": pas de modèle fiable sur HF
+    "ar": ("speaches-ai/piper-ar_JO-kareem-medium", "ar_JO-kareem-medium.onnx"),
+    "en": ("rhasspy/piper-voices", "en/en_US-lessac/medium/en_US-lessac-medium.onnx"),
+    "fr": ("rhasspy/piper-voices", "fr/fr_FR-siwis/medium/fr_FR-siwis-medium.onnx"),
+    "es": ("rhasspy/piper-voices", "es/es_ES-davefx/medium/es_ES-davefx-medium.onnx"),
+    "de": ("rhasspy/piper-voices", "de/de_DE-thorsten/medium/de_DE-thorsten-medium.onnx"),
+    "pt": ("rhasspy/piper-voices", "pt/pt_BR-faber/medium/pt_BR-faber-medium.onnx"),
+    "it": ("rhasspy/piper-voices", "it/it_IT-riccardo/x_low/it_IT-riccardo-x_low.onnx"),
+    "ja": ("rhasspy/piper-voices", "ja/ja_JP-hts_nisae_7007/medium/ja_JP-hts_nisae_7007-medium.onnx"),
+    "zh": ("Trelis/piper-zh-cn-huayan-medium", "zh_CN-huayan-medium.onnx"),
 }
 
 # Langues supportées par gTTS (fallback)
 GTTS_LANG_CODES = {
-    "ar": "ar",
-    "en": "en",
-    "fr": "fr",
-    "es": "es",
-    "de": "de",
-    "pt": "pt",
-    "it": "it",
-    "ja": "ja",
-    "zh": "zh-CN",
+    "ar": "ar", "en": "en", "fr": "fr", "es": "es",
+    "de": "de", "pt": "pt", "it": "it", "ja": "ja", "zh": "zh-CN",
 }
 
 
 def _get_model_path(model_name: str) -> Optional[str]:
     """Trouve le chemin du modèle Piper."""
     search_paths = [
-        os.path.join(Config.MODELS_DIR, "piper", f"{model_name}.onnx"),
-        os.path.join(Config.BASE_DIR, "models", "piper", f"{model_name}.onnx"),
-        os.path.join(os.path.expanduser("~"), ".local", "share", "piper-tts", f"{model_name}.onnx"),
+        os.path.join(Config.MODELS_DIR, "piper", model_name),
+        os.path.join(Config.BASE_DIR, "models", "piper", model_name),
     ]
     for path in search_paths:
         if os.path.exists(path):
@@ -58,7 +51,6 @@ def _generate_silent_audio(output_path: str, duration: float = 30.0, sample_rate
         wav_file.setnchannels(1)
         wav_file.setsampwidth(2)
         wav_file.setframerate(sample_rate)
-        # Écrire des zéros (silence)
         wav_file.writeframes(struct.pack('<' + 'h' * num_samples, *([0] * num_samples)))
     return output_path
 
@@ -67,12 +59,13 @@ def generate_audio_piper(text: str, output_path: str, language: str = "en") -> O
     """Génère l'audio avec Piper TTS (offline)."""
     model_info = PIPER_MODELS.get(language)
     if not model_info:
-        Logger.warning(f"No Piper model for language '{language}'")
+        Logger.warning(f"No Piper model mapping for language '{language}'")
         return None
 
-    model_path = _get_model_path(model_info)
+    repo, model_file = model_info
+    model_path = _get_model_path(model_file)
     if not model_path:
-        Logger.warning(f"Piper model file not found: {model_info}")
+        Logger.warning(f"Piper model file not found: {model_file}")
         return None
 
     try:
@@ -131,7 +124,6 @@ def generate_audio(text: str, output_path: str, language: str = "en",
     """
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
 
-    # Forcer l'extension .wav pour la compatibilité
     if not output_path.endswith(".wav"):
         output_path = output_path.rsplit(".", 1)[0] + ".wav"
 
