@@ -25,7 +25,6 @@ VIDEO_WIDTH = 1080
 VIDEO_HEIGHT = 1920
 FPS = 30
 
-# Per-language config
 HASHTAGS = {
     "ar": "#shorts #حقائق #معلومات",
     "en": "#shorts #facts #didyouknow",
@@ -73,9 +72,6 @@ class VideoGenerator:
     def __init__(self):
         Logger.info("Video Generator initialized (Open Source Stack)")
 
-    # ------------------------------------------------------------------ #
-    # Story generation (Groq)
-    # ------------------------------------------------------------------ #
     def generate_story(self, topic, language="en"):
         """Generate narration script via Groq, fallback to templates."""
         ai_story = generate_story_with_groq(topic, language)
@@ -85,8 +81,8 @@ class VideoGenerator:
 
         if language == "ar":
             stories = {
-                "حقيقة غريبة عن جسم الإنسان": "هل تعلم أن جسم الإنسان يحتوي على 206 عظام؟ لكن الأطفال يولدون بـ 300 عظمة تنصهر تدريجياً مع النمو. كل يوم يموت حوالي 30 مليار خلية في جسدك وتُستبدل بخلايا جديدة. دماغك يزن حوالي 1.4 كيلوغرام فقط لكنه يستهلك 20% من طاقة الجسد.",
-                "حادثة غامضة لم تُحل حتى الآن": "في عام 1872، اختفت سفينة ماري سيليست في المحيط الأطلسي دون أي سبب واضح. عُثر على السفينة طافية بدون أي شخص على متنها. جميع حاجياتهم وأموالهم كانت موجودة. لم يُعرف أين ذهب الطاقم.",
+                "حقيقة غريبة عن جسم الإنسان": "هل تعلم أن جسم الإنسان يحتوي على 206 عظام؟ لكن الأطفال يولدون بـ 300 عظمة تنصهر تدريجياً مع النمو. كل يوم يموت حوالي 30 مليار خلية في جسدك وتُستبدل بخلايا جديدة.",
+                "حادثة غامضة لم تُحل حتى الآن": "في عام 1872، اختفت سفينة ماري سيليست في المحيط الأطلسي دون أي سبب واضح. عُثر على السفينة طافية بدون أي شخص على متنها.",
             }
             for key, value in stories.items():
                 if key in topic or topic in key:
@@ -95,22 +91,16 @@ class VideoGenerator:
         template = FALLBACK_TEMPLATES.get(language, FALLBACK_TEMPLATES["en"])
         return template.format(topic=topic)
 
-    # ------------------------------------------------------------------ #
-    # Audio (Piper TTS - 100% open source)
-    # ------------------------------------------------------------------ #
-    def generate_audio(self, text, path, language="en"):
-        """Generate audio using Piper TTS (offline, free)."""
-        Logger.info(f"Generating audio with Piper TTS ({language})...")
-        result = generate_audio(text, path, language)
+    def generate_audio(self, text, path, language="en", duration=30.0):
+        """Generate audio using TTS with fallbacks."""
+        Logger.info(f"Generating audio with TTS ({language})...")
+        result = generate_audio(text, path, language, video_duration=duration)
         if result:
-            Logger.success("Audio generated (Piper TTS)")
+            Logger.success("Audio generated")
             return result
-        Logger.error("Audio generation failed")
+        Logger.error("Audio generation failed completely")
         return None
 
-    # ------------------------------------------------------------------ #
-    # Video assembly (Animation 2D + Audio)
-    # ------------------------------------------------------------------ #
     def mix_audio_video(self, video_path, audio_path, output_path):
         """Mix animation video with TTS audio using MoviePy."""
         try:
@@ -118,8 +108,9 @@ class VideoGenerator:
 
             video = VideoFileClip(video_path)
 
-            if not os.path.exists(audio_path) or os.path.getsize(audio_path) < 1024:
-                Logger.warning("Audio not found, using video without audio")
+            # Si pas d'audio valide, copier la vidéo telle quelle
+            if not audio_path or not os.path.exists(audio_path) or os.path.getsize(audio_path) < 1024:
+                Logger.warning("No valid audio found, saving video without audio")
                 video.write_videofile(
                     output_path,
                     fps=FPS,
@@ -139,7 +130,6 @@ class VideoGenerator:
             if audio.duration > video.duration:
                 audio = audio.subclip(0, video.duration)
             elif audio.duration < video.duration:
-                # Répéter l'audio si trop court
                 repeats = int(video.duration / audio.duration) + 1
                 audio = concatenate_audioclips([audio] * repeats)
                 audio = audio.subclip(0, video.duration)
@@ -174,20 +164,14 @@ class VideoGenerator:
             Logger.error(f"Error mixing audio/video: {e}")
             return False
 
-    # ------------------------------------------------------------------ #
-    # Main video generation
-    # ------------------------------------------------------------------ #
     def generate_video(self, topic, language="en", format_type="facts"):
-        """Generate a complete animated video in the given language and format.
-
-        Uses Manim for 2D motion graphics animation + Piper TTS for voice.
-        """
+        """Generate a complete animated video."""
         try:
             Logger.info("=" * 60)
             Logger.info(f"🎬 Generating animated video: {topic} [{language}/{format_type}]")
             Logger.info("=" * 60)
 
-            # 1. Generate content based on format
+            # 1. Generate content
             if format_type == "quiz":
                 content = generate_quiz_content(topic, language)
                 narration = content["narration"]
@@ -217,7 +201,7 @@ class VideoGenerator:
 
             Logger.info(f"Narration: {narration[:80]}...")
 
-            # 2. Generate 2D animation with Manim
+            # 2. Generate 2D animation
             Logger.info("Rendering 2D motion graphics animation...")
             anim_path = os.path.join(OUTPUT_DIR, "animation.mp4")
             anim_result = VideoAnimator.create_animation(
@@ -228,9 +212,10 @@ class VideoGenerator:
                 Logger.error("Animation rendering failed")
                 return None
 
-            # 3. Generate TTS audio
+            # 3. Generate TTS audio (avec durée pour fallback silencieux)
+            video_duration = Config.VIDEO_DURATION
             audio_path = os.path.join(OUTPUT_DIR, "voice.wav")
-            audio_result = self.generate_audio(narration, audio_path, language)
+            audio_result = self.generate_audio(narration, audio_path, language, duration=video_duration)
 
             # 4. Mix animation + audio
             final_path = os.path.join(OUTPUT_DIR, "final_video.mp4")
