@@ -1,16 +1,12 @@
 # Core
 requests==2.31.0
-Pillow==9.5.0
-numpy==1.24.3
+Pillow==10.2.0
 python-dotenv==1.0.0
 schedule==1.2.1
 
-# Video
-moviepy==1.0.3
-
-# TTS (open source + fallback cloud gratuit)
+# TTS (مجاني + fallback)
 piper-tts==1.2.0
-gTTS==2.3.2
+gTTS==2.5.1
 
 # YouTube
 google-api-python-client==2.108.0

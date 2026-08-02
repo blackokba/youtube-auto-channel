@@ -20,7 +20,6 @@ TOPICS_FILE = os.path.join(Config.BASE_DIR, "topics.txt")
 
 
 def load_topics():
-    """Load fallback topics from file."""
     try:
         with open(TOPICS_FILE, "r", encoding="utf-8") as f:
             topics = [line.strip() for line in f if line.strip()]
@@ -40,7 +39,6 @@ def pick_format():
 
 
 def get_next_topic(language):
-    """Find a topic via AI or static list, avoiding repeats."""
     from src.topic_finder import find_topic
 
     all_used = []
@@ -65,7 +63,6 @@ def get_next_topic(language):
 
 
 def record_upload(video_id, title, topic, language, format_type):
-    """Append a successful upload to history."""
     history = []
     if os.path.exists(UPLOADED_VIDEOS_FILE):
         try:
@@ -89,18 +86,15 @@ def record_upload(video_id, title, topic, language, format_type):
 
 
 def generate_and_upload_video(topic=None, language=None, format_type=None):
-    """Generate and upload an animated video."""
     try:
         Logger.info("=" * 60)
-        Logger.info("🎬 Starting Animated Video Generation")
+        Logger.info("🎬 Starting Terminal-Style Short Generation")
         Logger.info("=" * 60)
 
         if not language:
             language = pick_language()
-
         if not format_type:
             format_type = pick_format()
-
         if not topic:
             topic = get_next_topic(language)
 
@@ -149,12 +143,10 @@ def generate_and_upload_video(topic=None, language=None, format_type=None):
 
 
 def test_connections():
-    """Test API connections."""
     print("\n" + "=" * 60)
     print("🧪 TESTING CONNECTIONS")
     print("=" * 60)
 
-    # Groq
     if Config.GROQ_API_KEY:
         try:
             from src.groq_integration import generate_story_with_groq
@@ -165,29 +157,26 @@ def test_connections():
     else:
         print("Groq API:     ❌ not configured (will use fallback templates)")
 
-    # Piper TTS
     try:
         from src.tts_engine import generate_audio
         import tempfile
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
             test_path = f.name
-        result = generate_audio("Hello world", test_path, "en")
+        result, duration = generate_audio("Hello world", test_path, "en")
         if result and os.path.exists(result):
-            print(f"Piper TTS:    ✅ OK")
+            print(f"TTS Engine:   ✅ OK ({duration:.1f}s)")
             os.unlink(result)
         else:
-            print(f"Piper TTS:    ❌ failed - check models installed")
+            print(f"TTS Engine:   ❌ failed - check Piper models / gTTS internet access")
     except Exception as e:
-        print(f"Piper TTS:    ❌ {e}")
+        print(f"TTS Engine:   ❌ {e}")
 
-    # Manim
     try:
-        import manim
-        print(f"Manim:        ✅ OK (v{manim.__version__})")
+        import PIL
+        print(f"Pillow:       ✅ OK")
     except ImportError:
-        print(f"Manim:        ❌ not installed")
+        print(f"Pillow:       ❌ not installed")
 
-    # YouTube
     if all([Config.YOUTUBE_CLIENT_ID, Config.YOUTUBE_CLIENT_SECRET, Config.YOUTUBE_REFRESH_TOKEN]):
         try:
             uploader = YouTubeUploader()
@@ -198,7 +187,6 @@ def test_connections():
     else:
         print("YouTube API:  ❌ credentials incomplete")
 
-    # Discord
     if Config.DISCORD_WEBHOOK_URL:
         print("Discord:      ✅ configured")
     else:
@@ -208,7 +196,6 @@ def test_connections():
 
 
 def show_stats():
-    """Show channel/upload statistics."""
     history = []
     if os.path.exists(UPLOADED_VIDEOS_FILE):
         try:
@@ -225,24 +212,11 @@ def show_stats():
         print(f"Most recent: {history[-1]['title']} ({history[-1]['uploaded_at']})")
         print(f"  {history[-1]['url']}")
         from collections import Counter
-        format_counts = Counter(h.get("format", "facts") for h in history)
+        format_counts = Counter(h.get("format", "quiz") for h in history)
         lang_counts = Counter(h.get("language", "?") for h in history)
         print(f"By format: {dict(format_counts)}")
         print(f"By language: {dict(lang_counts)}")
     print("=" * 60 + "\n")
-
-    scheduler_stats_file = os.path.join(Config.DATA_DIR, "scheduler_stats.json")
-    if os.path.exists(scheduler_stats_file):
-        try:
-            with open(scheduler_stats_file, "r") as f:
-                stats = json.load(f)
-            print("📊 SCHEDULER STATS")
-            print("=" * 60)
-            for k, v in stats.items():
-                print(f"{k}: {v}")
-            print("=" * 60 + "\n")
-        except Exception:
-            pass
 
 
 def print_usage():
@@ -254,7 +228,7 @@ if __name__ == "__main__":
     args = sys.argv[1:]
 
     if not args or args[0] == "--once":
-        Logger.info("Generating one animated video...")
+        Logger.info("Generating one terminal-style short...")
         success = generate_and_upload_video()
         sys.exit(0 if success else 1)
 
