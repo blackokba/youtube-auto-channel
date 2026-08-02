@@ -1,247 +1,96 @@
+"""
+generator.py - VideoGenerator: يربط كل مراحل التوليد:
+  1. طلب سكريبت من Groq (lines/quiz/narration/title/description/tags)
+  2. تحويل narration لصوت (Piper -> gTTS fallback)
+  3. بناء الفيديو النهائي بأسلوب Terminal (60 ثانية، متزامن، ألوان فاقعة)
+"""
 import os
-import random
-import re
 
-from moviepy.editor import (
-    VideoFileClip, AudioFileClip, concatenate_audioclips
-)
-from PIL import Image, ImageDraw, ImageFont
+from src.config import Config
+from src.logger import Logger
+from src.groq_integration import generate_story_with_groq
+from src.tts_engine import generate_audio
+from src.terminal_shorts_generator import build_terminal_short
 
-from .config import Config
-from .logger import Logger
-from .groq_integration import generate_story_with_groq
-from .content_types import (
-    generate_quiz_content, generate_wyr_content, generate_ranking_content,
-    generate_text_message_content, generate_news_content, generate_epic_quiz_content,
-)
-from .animator import VideoAnimator
-from .tts_engine import generate_audio
-
-Config.ensure_dirs()
-
-OUTPUT_DIR = Config.OUTPUT_DIR
-
-VIDEO_WIDTH = 1080
-VIDEO_HEIGHT = 1920
-FPS = 30
-
-HASHTAGS = {
-    "ar": "#shorts #حقائق #معلومات",
-    "en": "#shorts #facts #didyouknow",
-    "fr": "#shorts #faits #savaistu",
-    "es": "#shorts #datos #sabiasque",
-    "de": "#shorts #fakten #wusstestduschon",
-    "pt": "#shorts #fatos #vocesabia",
-    "it": "#shorts #fatti #losapevi",
-    "ja": "#shorts #豆知識",
-    "zh": "#shorts #冷知识",
+# fallback بسيط لو Groq طاح تمامًا (بلا مفتاح أو خطأ شبكة)
+_FALLBACK_SCRIPTS = {
+    "en": {
+        "lines": ["$ loading fact...", "> scanning history files", "> fact found ✅"],
+        "quiz_options_suffix": ["True", "False", "Not sure"],
+    }
 }
 
-FALLBACK_TEMPLATES = {
-    "ar": "هل تعلم أن {topic}؟ هذه حقيقة مذهلة تستحق الاكتشاف. تابع الفيديو لتعرف المزيد من التفاصيل المثيرة حول هذا الموضوع الرائع.",
-    "en": "Did you know that {topic}? This is an amazing fact worth discovering. Watch till the end to learn more fascinating details about this incredible topic.",
-    "fr": "Saviez-vous que {topic} ? C'est un fait incroyable a decouvrir. Regardez jusqu'a la fin pour en savoir plus sur ce sujet fascinant.",
-    "es": "¿Sabias que {topic}? Este es un hecho increible que vale la pena descubrir. Sigue viendo para conocer mas detalles fascinantes sobre este tema.",
-    "de": "Wusstest du, dass {topic}? Das ist eine erstaunliche Tatsache. Schau bis zum Ende, um mehr faszinierende Details zu erfahren.",
-    "pt": "Voce sabia que {topic}? Este e um fato incrivel que vale a pena descobrir. Continue assistindo para saber mais.",
-    "it": "Sapevi che {topic}? Questo e un fatto sorprendente da scoprire. Continua a guardare per saperne di piu.",
-}
 
-FORMAT_HASHTAGS = {
-    "facts": "",
-    "quiz": "#quiz #quiztime #trivia",
-    "would_you_rather": "#wouldyourather #wyr",
-    "ranking": "#top5 #ranking #countdown",
-    "text_message": "#storytime #texts",
-    "news": "#news #breakingnews",
-    "epic_quiz": "#quiz #quiztime #challenge #ultimatequiz",
-}
-
-FORMAT_TITLE_PREFIX = {
-    "facts": "",
-    "quiz": "🧠 QUIZ: ",
-    "would_you_rather": "🤔 Would You Rather: ",
-    "ranking": "🏆 ",
-    "text_message": "💬 ",
-    "news": "🚨 ",
-    "epic_quiz": "🏆 ULTIMATE QUIZ: ",
-}
+def _build_fallback_script(topic, language):
+    Logger.warning("Using local fallback script (Groq unavailable)")
+    return {
+        "lines": [
+            "$ loading fact...",
+            f"> topic: {topic[:30]}",
+            "> processing data...",
+            "> fact ready ✅",
+        ],
+        "narration": f"Here is something interesting about {topic}. "
+                     f"This is a fascinating fact you probably didn't know. "
+                     f"Stick around to test your knowledge with a quick quiz!",
+        "quiz_question": f"Is this fact about {topic[:40]} true?",
+        "quiz_options": ["Yes, true", "No, false", "Not sure"],
+        "quiz_answer_index": 0,
+        "title": f"🤯 Did you know? {topic[:60]}",
+        "description": f"Amazing fact about {topic}. Subscribe for daily facts!",
+        "tags": ["shorts", "facts", "didyouknow", "ai", "quiz"],
+    }
 
 
 class VideoGenerator:
     def __init__(self):
-        Logger.info("Video Generator initialized (Open Source Stack)")
+        Config.ensure_dirs()
 
-    def generate_story(self, topic, language="en"):
-        """Generate narration script via Groq, fallback to templates."""
-        ai_story = generate_story_with_groq(topic, language)
-        if ai_story:
-            Logger.info("Story generated with Groq")
-            return ai_story
+    def generate_video(self, topic: str, language: str = "en", format_type: str = "quiz"):
+        """
+        يرجّع dict: {video_path, title, description, tags} أو None عند الفشل.
+        """
+        Logger.info("=" * 60)
+        Logger.info(f"🎬 Generating terminal short: {topic} [{language}/{format_type}]")
+        Logger.info("=" * 60)
 
-        if language == "ar":
-            stories = {
-                "حقيقة غريبة عن جسم الإنسان": "هل تعلم أن جسم الإنسان يحتوي على 206 عظام؟ لكن الأطفال يولدون بـ 300 عظمة تنصهر تدريجياً مع النمو. كل يوم يموت حوالي 30 مليار خلية في جسدك وتُستبدل بخلايا جديدة.",
-                "حادثة غامضة لم تُحل حتى الآن": "في عام 1872، اختفت سفينة ماري سيليست في المحيط الأطلسي دون أي سبب واضح. عُثر على السفينة طافية بدون أي شخص على متنها.",
-            }
-            for key, value in stories.items():
-                if key in topic or topic in key:
-                    return value
+        script_data = generate_story_with_groq(topic, language, format_type)
+        if not script_data:
+            script_data = _build_fallback_script(topic, language)
 
-        template = FALLBACK_TEMPLATES.get(language, FALLBACK_TEMPLATES["en"])
-        return template.format(topic=topic)
+        narration = script_data["narration"]
+        Logger.info(f"Narration: {narration[:100]}...")
 
-    def generate_audio(self, text, path, language="en", duration=30.0):
-        """Generate audio using TTS with fallbacks."""
+        timestamp = os.path.basename(Config.OUTPUT_DIR)  # placeholder, replaced below
+        import time
+        ts = int(time.time())
+
+        audio_path = os.path.join(Config.OUTPUT_DIR, f"audio_{ts}.wav")
+        video_path = os.path.join(Config.OUTPUT_DIR, f"video_{ts}.mp4")
+
         Logger.info(f"Generating audio with TTS ({language})...")
-        result = generate_audio(text, path, language, video_duration=duration)
-        if result:
-            Logger.success("Audio generated")
-            return result
-        Logger.error("Audio generation failed completely")
-        return None
-
-    def mix_audio_video(self, video_path, audio_path, output_path):
-        """Mix animation video with TTS audio using MoviePy."""
-        try:
-            Logger.info("Mixing audio and video...")
-
-            video = VideoFileClip(video_path)
-
-            # Si pas d'audio valide, copier la vidéo telle quelle
-            if not audio_path or not os.path.exists(audio_path) or os.path.getsize(audio_path) < 1024:
-                Logger.warning("No valid audio found, saving video without audio")
-                video.write_videofile(
-                    output_path,
-                    fps=FPS,
-                    codec="libx264",
-                    bitrate="3000k",
-                    threads=2,
-                    preset="fast",
-                    verbose=False,
-                    logger=None
-                )
-                video.close()
-                return True
-
-            audio = AudioFileClip(audio_path)
-
-            # Ajuster l'audio à la durée de la vidéo
-            if audio.duration > video.duration:
-                audio = audio.subclip(0, video.duration)
-            elif audio.duration < video.duration:
-                repeats = int(video.duration / audio.duration) + 1
-                audio = concatenate_audioclips([audio] * repeats)
-                audio = audio.subclip(0, video.duration)
-
-            final_video = video.set_audio(audio)
-
-            quality = Config.quality_settings()
-            final_video.write_videofile(
-                output_path,
-                fps=FPS,
-                codec="libx264",
-                audio_codec="aac",
-                bitrate=quality["bitrate"],
-                threads=2,
-                preset=quality["preset"],
-                verbose=False,
-                logger=None
-            )
-
-            video.close()
-            audio.close()
-            final_video.close()
-
-            if os.path.exists(output_path) and os.path.getsize(output_path) > 1024:
-                size = os.path.getsize(output_path) / (1024 * 1024)
-                Logger.success(f"Final video saved: {size:.2f} MB")
-                return True
-
-            return False
-
-        except Exception as e:
-            Logger.error(f"Error mixing audio/video: {e}")
-            return False
-
-    def generate_video(self, topic, language="en", format_type="facts"):
-        """Generate a complete animated video."""
-        try:
-            Logger.info("=" * 60)
-            Logger.info(f"🎬 Generating animated video: {topic} [{language}/{format_type}]")
-            Logger.info("=" * 60)
-
-            # 1. Generate content
-            if format_type == "quiz":
-                content = generate_quiz_content(topic, language)
-                narration = content["narration"]
-            elif format_type == "epic_quiz":
-                content = generate_epic_quiz_content(topic, language)
-                narration = content["narration"]
-            elif format_type == "would_you_rather":
-                content = generate_wyr_content(topic, language)
-                narration = content["narration"]
-            elif format_type == "ranking":
-                content = generate_ranking_content(topic, language)
-                narration = content["narration"]
-            elif format_type == "text_message":
-                content = generate_text_message_content(topic, language)
-                narration = content["narration"]
-            elif format_type == "news":
-                content = generate_news_content(topic, language)
-                narration = content["narration"]
-            else:
-                format_type = "facts"
-                narration = self.generate_story(topic, language)
-                content = {
-                    "title": topic,
-                    "facts": [narration],
-                    "narration": narration
-                }
-
-            Logger.info(f"Narration: {narration[:80]}...")
-
-            # 2. Generate 2D animation
-            Logger.info("Rendering 2D motion graphics animation...")
-            anim_path = os.path.join(OUTPUT_DIR, "animation.mp4")
-            anim_result = VideoAnimator.create_animation(
-                format_type, content, language, anim_path
-            )
-
-            if not anim_result or not os.path.exists(anim_result):
-                Logger.error("Animation rendering failed")
-                return None
-
-            # 3. Generate TTS audio (avec durée pour fallback silencieux)
-            video_duration = Config.VIDEO_DURATION
-            audio_path = os.path.join(OUTPUT_DIR, "voice.wav")
-            audio_result = self.generate_audio(narration, audio_path, language, duration=video_duration)
-
-            # 4. Mix animation + audio
-            final_path = os.path.join(OUTPUT_DIR, "final_video.mp4")
-            success = self.mix_audio_video(anim_result, audio_result, final_path)
-
-            if success:
-                lang_tags = HASHTAGS.get(language, HASHTAGS["en"])
-                format_tags = FORMAT_HASHTAGS.get(format_type, "")
-                title_prefix = FORMAT_TITLE_PREFIX.get(format_type, "")
-
-                tag_words = [t.lstrip("#") for t in (lang_tags + " " + format_tags).split() if t.lstrip("#")]
-                tags = list(dict.fromkeys(tag_words + [topic]))[:15]
-
-                return {
-                    "video_path": final_path,
-                    "title": f"{title_prefix}#shorts {topic}"[:95],
-                    "description": (narration + "\n\n" + lang_tags + " " + format_tags).strip(),
-                    "language": language,
-                    "format": format_type,
-                    "tags": tags,
-                }
-
+        result_path, duration = generate_audio(narration, audio_path, language)
+        if not result_path:
+            Logger.error("Audio generation failed completely")
             return None
 
+        Logger.info("Rendering terminal-style animation + syncing audio...")
+        try:
+            build_terminal_short(script_data, result_path, video_path)
         except Exception as e:
-            Logger.error(f"Error generating video: {e}")
-            import traceback
-            traceback.print_exc()
+            Logger.error(f"Video rendering failed: {e}")
             return None
+
+        if not os.path.exists(video_path):
+            Logger.error("Final video file was not created")
+            return None
+
+        size_mb = os.path.getsize(video_path) / (1024 * 1024)
+        Logger.success(f"Final video saved: {size_mb:.2f} MB")
+
+        return {
+            "video_path": video_path,
+            "title": script_data.get("title", topic)[:100],
+            "description": script_data.get("description", ""),
+            "tags": script_data.get("tags", ["shorts"]),
+        }

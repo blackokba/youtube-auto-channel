@@ -1,103 +1,106 @@
+"""
+uploader.py - YouTubeUploader: يرفع الفيديو النهائي لقناة اليوتيوب عبر
+YouTube Data API v3، بمصادقة OAuth2 (refresh token)، مع إعادة محاولة تلقائية.
+"""
 import os
 import time
-import googleapiclient.discovery
-import googleapiclient.http
+
 from google.oauth2.credentials import Credentials
+from google.auth.transport.requests import Request
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaFileUpload
+from googleapiclient.errors import HttpError
 
-from .config import Config
-from .logger import Logger
+from src.config import Config
+from src.logger import Logger
 
+TOKEN_URI = "https://oauth2.googleapis.com/token"
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 MAX_RETRIES = 3
 
 
 class YouTubeUploader:
     def __init__(self):
-        self.client_id = Config.YOUTUBE_CLIENT_ID
-        self.client_secret = Config.YOUTUBE_CLIENT_SECRET
-        self.refresh_token = Config.YOUTUBE_REFRESH_TOKEN
-
-        if not all([self.client_id, self.client_secret, self.refresh_token]):
-            Logger.warning("YouTube credentials incomplete")
+        self._service = None
 
     def get_authenticated_service(self):
-        if not all([self.client_id, self.client_secret, self.refresh_token]):
-            raise ValueError("YouTube credentials not configured")
+        if self._service:
+            return self._service
+
+        if not all([Config.YOUTUBE_CLIENT_ID, Config.YOUTUBE_CLIENT_SECRET,
+                    Config.YOUTUBE_REFRESH_TOKEN]):
+            raise RuntimeError("Missing YouTube OAuth credentials in environment")
 
         creds = Credentials(
-            None,
-            refresh_token=self.refresh_token,
-            client_id=self.client_id,
-            client_secret=self.client_secret,
-            token_uri="https://oauth2.googleapis.com/token",
+            token=None,
+            refresh_token=Config.YOUTUBE_REFRESH_TOKEN,
+            token_uri=TOKEN_URI,
+            client_id=Config.YOUTUBE_CLIENT_ID,
+            client_secret=Config.YOUTUBE_CLIENT_SECRET,
+            scopes=SCOPES,
         )
+        creds.refresh(Request())
 
-        return googleapiclient.discovery.build("youtube", "v3", credentials=creds)
+        self._service = build("youtube", "v3", credentials=creds)
+        return self._service
 
-    def _do_upload(self, video_path, title, description, tags=None):
-        file_size = os.path.getsize(video_path) / (1024 * 1024)
-        Logger.info(f"File size: {file_size:.2f} MB")
+    def upload_video(self, video_path, title, description="", tags=None,
+                      category_id="24", privacy=None):
+        """
+        كيرجّع video_id عند النجاح، أو None عند فشل كل المحاولات.
+        """
+        tags = tags or ["shorts"]
+        privacy = privacy or Config.UPLOAD_PRIVACY
 
-        youtube = self.get_authenticated_service()
+        if "#shorts" not in title.lower() and "shorts" not in [t.lower() for t in tags]:
+            title = f"🚨 #shorts {title}"
 
         body = {
             "snippet": {
-                "title": title[:95] if title else "New Video",
-                "description": description[:5000] if description else "",
-                "tags": (tags or ["shorts"])[:15],
-                "categoryId": "22",
+                "title": title[:100],
+                "description": description,
+                "tags": tags,
+                "categoryId": category_id,
             },
             "status": {
-                "privacyStatus": Config.PRIVACY_STATUS,
-                "selfDeclaredMadeForKids": Config.MAKE_FOR_KIDS,
+                "privacyStatus": privacy,
+                "selfDeclaredMadeForKids": False,
             },
         }
 
-        Logger.info(f"Title: {body['snippet']['title']}")
-        Logger.info(f"Tags: {body['snippet']['tags']}")
-        Logger.info(f"Privacy: {body['status']['privacyStatus']}")
-
-        media = googleapiclient.http.MediaFileUpload(
-            video_path,
-            chunksize=10 * 1024 * 1024,
-            resumable=True,
-            mimetype="video/mp4"
-        )
-
-        request = youtube.videos().insert(
-            part=",".join(body.keys()),
-            body=body,
-            media_body=media
-        )
-
-        response = None
-        last_progress = 0
-
-        while response is None:
-            status, response = request.next_chunk()
-            if status:
-                progress = int(status.progress() * 100)
-                if progress > last_progress:
-                    Logger.info(f"Upload progress: {progress}%")
-                    last_progress = progress
-
-        Logger.success("Upload successful!")
-        Logger.info(f"Video ID: {response['id']}")
-        Logger.info(f"https://youtube.com/shorts/{response['id']}")
-
-        return response["id"]
-
-    def upload_video(self, video_path, title, description, tags=None):
-        if not os.path.exists(video_path):
-            Logger.error(f"File {video_path} not found")
-            return None
+        file_size_mb = os.path.getsize(video_path) / (1024 * 1024)
 
         for attempt in range(1, MAX_RETRIES + 1):
             try:
                 Logger.info(f"Uploading to YouTube (attempt {attempt}/{MAX_RETRIES})...")
-                return self._do_upload(video_path, title, description, tags)
+                Logger.info(f"File size: {file_size_mb:.2f} MB")
+                Logger.info(f"Title: {title}")
+                Logger.info(f"Tags: {tags}")
+                Logger.info(f"Privacy: {privacy}")
+
+                service = self.get_authenticated_service()
+                media = MediaFileUpload(video_path, mimetype="video/mp4", resumable=True)
+                request = service.videos().insert(
+                    part="snippet,status", body=body, media_body=media
+                )
+
+                response = None
+                while response is None:
+                    status, response = request.next_chunk()
+
+                video_id = response.get("id")
+                return video_id
+
+            except HttpError as e:
+                Logger.error(f"Upload attempt {attempt} failed: {e}")
+                self._service = None  # فرض إعادة المصادقة فالمحاولة الجاية
+                if attempt < MAX_RETRIES:
+                    wait = 5 * attempt
+                    Logger.info(f"Retrying in {wait}s...")
+                    time.sleep(wait)
             except Exception as e:
                 Logger.error(f"Upload attempt {attempt} failed: {e}")
+                self._service = None
                 if attempt < MAX_RETRIES:
                     wait = 5 * attempt
                     Logger.info(f"Retrying in {wait}s...")

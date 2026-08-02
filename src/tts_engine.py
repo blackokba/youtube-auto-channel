@@ -1,143 +1,88 @@
-"""Moteur TTS avec fallback intelligent.
-Priorité: Piper (offline) → gTTS (cloud gratuit) → Audio silencieux
+"""
+tts_engine.py - يحوّل النص لصوت.
+الأولوية: Piper TTS (مجاني، offline، جودة عالية).
+Fallback: gTTS (يحتاج انترنت، لكن أضمن فـ CI لو Piper طاح).
+كيرجّع (audio_path, duration_seconds).
 """
 import os
 import subprocess
-import tempfile
-import wave
-import struct
-from typing import Optional
 
-from .config import Config
-from .logger import Logger
+from src.config import Config
+from src.logger import Logger
 
-# Mapping langue -> (repo HF, nom_fichier)
-# Les modèles sont sur différents repos HF - certains sur rhasspy, d'autres sur Trelis
-PIPER_MODELS = {
-    "ar": ("speaches-ai/piper-ar_JO-kareem-medium", "ar_JO-kareem-medium.onnx"),
-    "en": ("rhasspy/piper-voices", "en/en_US-lessac/medium/en_US-lessac-medium.onnx"),
-    "fr": ("rhasspy/piper-voices", "fr/fr_FR-siwis/medium/fr_FR-siwis-medium.onnx"),
-    "es": ("rhasspy/piper-voices", "es/es_ES-davefx/medium/es_ES-davefx-medium.onnx"),
-    "de": ("rhasspy/piper-voices", "de/de_DE-thorsten/medium/de_DE-thorsten-medium.onnx"),
-    "pt": ("rhasspy/piper-voices", "pt/pt_BR-faber/medium/pt_BR-faber-medium.onnx"),
-    "it": ("rhasspy/piper-voices", "it/it_IT-riccardo/x_low/it_IT-riccardo-x_low.onnx"),
-    "ja": ("rhasspy/piper-voices", "ja/ja_JP-hts_nisae_7007/medium/ja_JP-hts_nisae_7007-medium.onnx"),
-    "zh": ("Trelis/piper-zh-cn-huayan-medium", "zh_CN-huayan-medium.onnx"),
-}
-
-# Langues supportées par gTTS (fallback)
-GTTS_LANG_CODES = {
-    "ar": "ar", "en": "en", "fr": "fr", "es": "es",
-    "de": "de", "pt": "pt", "it": "it", "ja": "ja", "zh": "zh-CN",
+# خرائط: كود اللغة -> (اسم نموذج Piper, كود لغة gTTS)
+LANG_MAP = {
+    "en": ("en_US-lessac-medium", "en"),
+    "fr": ("fr_FR-siwis-medium", "fr"),
+    "es": ("es_ES-davefx-medium", "es"),
+    "de": ("de_DE-thorsten-medium", "de"),
+    "pt": ("pt_BR-faber-medium", "pt"),
+    "it": ("it_IT-riccardo-x_low", "it"),
+    "ja": ("ja_JP-hts_nisae_7007-medium", "ja"),
+    "zh": ("zh_CN-huayan-medium", "zh-CN"),
+    "ar": ("ar_JO-kareem-medium", "ar"),
 }
 
 
-def _get_model_path(model_name: str) -> Optional[str]:
-    """Trouve le chemin du modèle Piper."""
-    search_paths = [
-        os.path.join(Config.MODELS_DIR, "piper", model_name),
-        os.path.join(Config.BASE_DIR, "models", "piper", model_name),
-    ]
-    for path in search_paths:
-        if os.path.exists(path):
-            return path
-    return None
-
-
-def _generate_silent_audio(output_path: str, duration: float = 30.0, sample_rate: int = 22050) -> str:
-    """Génère un fichier audio WAV silencieux."""
-    num_samples = int(duration * sample_rate)
-    with wave.open(output_path, 'w') as wav_file:
-        wav_file.setnchannels(1)
-        wav_file.setsampwidth(2)
-        wav_file.setframerate(sample_rate)
-        wav_file.writeframes(struct.pack('<' + 'h' * num_samples, *([0] * num_samples)))
-    return output_path
-
-
-def generate_audio_piper(text: str, output_path: str, language: str = "en") -> Optional[str]:
-    """Génère l'audio avec Piper TTS (offline)."""
-    model_info = PIPER_MODELS.get(language)
-    if not model_info:
-        Logger.warning(f"No Piper model mapping for language '{language}'")
-        return None
-
-    repo, model_file = model_info
-    model_path = _get_model_path(model_file)
-    if not model_path:
-        Logger.warning(f"Piper model file not found: {model_file}")
-        return None
-
+def _get_duration(path):
     try:
-        cmd = ["piper", "--model", model_path, "--output_file", output_path]
-
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False, encoding="utf-8") as f:
-            f.write(text)
-            text_file = f.name
-
-        with open(text_file, "r", encoding="utf-8") as f:
-            result = subprocess.run(cmd, stdin=f, capture_output=True, text=True, timeout=120)
-
-        os.unlink(text_file)
-
-        if result.returncode != 0:
-            Logger.warning(f"Piper TTS failed: {result.stderr[:300]}")
-            return None
-
-        if os.path.exists(output_path) and os.path.getsize(output_path) > 1024:
-            Logger.success(f"Audio generated with Piper ({language})")
-            return output_path
-
-    except FileNotFoundError:
-        Logger.warning("Piper binary not found")
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", path],
+            capture_output=True, text=True, check=True,
+        )
+        return float(result.stdout.strip())
     except Exception as e:
-        Logger.warning(f"Piper TTS error: {e}")
-
-    return None
-
-
-def generate_audio_gtts(text: str, output_path: str, language: str = "en") -> Optional[str]:
-    """Génère l'audio avec gTTS (cloud gratuit, fallback)."""
-    try:
-        from gtts import gTTS
-        gtts_lang = GTTS_LANG_CODES.get(language, language)
-        Logger.info(f"Generating audio with gTTS ({gtts_lang})...")
-        tts = gTTS(text=text, lang=gtts_lang, slow=False)
-        tts.save(output_path)
-
-        if os.path.exists(output_path) and os.path.getsize(output_path) > 1024:
-            Logger.success(f"Audio generated with gTTS ({language})")
-            return output_path
-    except ImportError:
-        Logger.warning("gTTS not installed. Run: pip install gTTS")
-    except Exception as e:
-        Logger.warning(f"gTTS failed: {e}")
-
-    return None
+        Logger.warning(f"Could not read audio duration: {e}")
+        return 0.0
 
 
-def generate_audio(text: str, output_path: str, language: str = "en", 
-                   video_duration: float = 30.0) -> Optional[str]:
-    """Génère l'audio TTS avec cascade de fallbacks.
+def _try_piper(text, output_path, language):
+    model_name, _ = LANG_MAP.get(language, LANG_MAP["en"])
+    model_path = os.path.join(Config.MODELS_DIR, f"{model_name}.onnx")
 
-    Ordre: Piper → gTTS → Audio silencieux
+    if not os.path.exists(model_path):
+        raise FileNotFoundError(f"Piper model not found: {model_path}")
+
+    cmd = ["piper", "--model", model_path, "--output_file", output_path]
+    result = subprocess.run(cmd, input=text, text=True, capture_output=True, timeout=60)
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr)
+    if not os.path.exists(output_path) or os.path.getsize(output_path) == 0:
+        raise RuntimeError("Piper produced empty file")
+
+
+def _try_gtts(text, output_path, language):
+    from gtts import gTTS
+    _, gtts_lang = LANG_MAP.get(language, LANG_MAP["en"])
+    tts = gTTS(text=text, lang=gtts_lang)
+    mp3_path = output_path.rsplit(".", 1)[0] + ".mp3"
+    tts.save(mp3_path)
+
+    # توحيد الصيغة لـ wav باش يخدم مع ffmpeg apad فـ terminal_shorts_generator
+    subprocess.run(
+        ["ffmpeg", "-y", "-i", mp3_path, output_path],
+        check=True, capture_output=True,
+    )
+    os.remove(mp3_path)
+
+
+def generate_audio(text, output_path, language="en"):
     """
-    os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+    يرجّع (path, duration) عند النجاح، أو (None, 0.0) عند الفشل الكامل.
+    """
+    try:
+        _try_piper(text, output_path, language)
+        Logger.success(f"Audio generated with Piper ({language})")
+    except Exception as e:
+        Logger.warning(f"Piper TTS failed: {e}")
+        Logger.info(f"Falling back to gTTS for language '{language}'...")
+        try:
+            _try_gtts(text, output_path, language)
+            Logger.success(f"Audio generated with gTTS ({language})")
+        except Exception as e2:
+            Logger.error(f"gTTS also failed: {e2}")
+            return None, 0.0
 
-    if not output_path.endswith(".wav"):
-        output_path = output_path.rsplit(".", 1)[0] + ".wav"
-
-    # Essayer Piper d'abord
-    result = generate_audio_piper(text, output_path, language)
-    if result:
-        return result
-
-    # Fallback sur gTTS
-    Logger.info(f"Falling back to gTTS for language '{language}'...")
-    result = generate_audio_gtts(text, output_path, language)
-    if result:
-        return result
-
-    # Dernier recours: audio silencieux
-    Logger.warning(f"All TTS failed. Generating silent audio ({video_duration}s)...")
-    return _generate_silent_audio(output_path, duration=video_duration)
+    duration = _get_duration(output_path)
+    return output_path, duration
