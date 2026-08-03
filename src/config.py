@@ -21,6 +21,9 @@ class Config:
 
     # ==================== المفاتيح / الأسرار ====================
     GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+    GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "") or os.environ.get("GIMINI_API", "")
+    OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "") or os.environ.get("OPEN_IA_S", "")
+    PEXELS_API_KEY = os.environ.get("PEXELS_API_KEY", "") or os.environ.get("PEXELS_API", "")
     YOUTUBE_CLIENT_ID = os.environ.get("YOUTUBE_CLIENT_ID", "")
     YOUTUBE_CLIENT_SECRET = os.environ.get("YOUTUBE_CLIENT_SECRET", "")
     YOUTUBE_REFRESH_TOKEN = os.environ.get("YOUTUBE_REFRESH_TOKEN", "")
@@ -60,6 +63,9 @@ class Config:
         print("⚙️  CONFIGURATION")
         print("=" * 60)
         print(f"GROQ_API_KEY:          {'✅ set' if cls.GROQ_API_KEY else '❌ missing'}")
+        print(f"GEMINI_API_KEY:        {'✅ set' if cls.GEMINI_API_KEY else '➖ not set (optional fallback)'}")
+        print(f"OPENAI_API_KEY:        {'✅ set' if cls.OPENAI_API_KEY else '➖ not set (optional fallback)'}")
+        print(f"PEXELS_API_KEY:        {'✅ set' if cls.PEXELS_API_KEY else '➖ not set (optional backgrounds)'}")
         print(f"YOUTUBE_CLIENT_ID:     {'✅ set' if cls.YOUTUBE_CLIENT_ID else '❌ missing'}")
         print(f"YOUTUBE_CLIENT_SECRET: {'✅ set' if cls.YOUTUBE_CLIENT_SECRET else '❌ missing'}")
         print(f"YOUTUBE_REFRESH_TOKEN: {'✅ set' if cls.YOUTUBE_REFRESH_TOKEN else '❌ missing'}")

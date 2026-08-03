@@ -1,52 +1,61 @@
-"""Optional Gemini-powered story generation.
-
-Gracefully returns None (rather than raising) when no API key is configured,
-the package isn't installed, or the request fails — callers should always
-fall back to the built-in canned stories in that case.
 """
-from typing import Optional
+gemini_integration.py - المزود الاحتياطي الثاني: Google Gemini API.
+كيتفعل غير لو Groq فشل (بلا مفتاح، quota، أو خطأ شبكة).
+"""
+import json
+import requests
 
-from .config import Config
-from .logger import Logger
+from src.config import Config
+from src.logger import Logger
+from src.ai_prompts import SYSTEM_PROMPT, build_user_prompt, validate_script
 
-_LANGUAGE_NAMES = {
-    "ar": "Arabic", "en": "English", "es": "Spanish", "fr": "French",
-    "de": "German", "pt": "Portuguese", "it": "Italian",
-    "ja": "Japanese", "zh": "Chinese",
-}
+GEMINI_URL = (
+    "https://generativelanguage.googleapis.com/v1beta/models/"
+    "gemini-2.0-flash:generateContent"
+)
 
 
-def generate_story_with_gemini(topic: str, language: str = None) -> Optional[str]:
-    """Return an AI-generated short narration script for `topic` in `language`,
-    or None on failure. Falls back to Config.LANGUAGE if language not given."""
+def generate_story_with_gemini(topic, format_type="quiz"):
+    """
+    يرجّع dict بنفس صيغة Groq، أو None عند الفشل.
+    """
     if not Config.GEMINI_API_KEY:
         return None
 
-    language = language or Config.LANGUAGE
+    payload = {
+        "contents": [
+            {"role": "user", "parts": [{"text": build_user_prompt(topic, format_type)}]}
+        ],
+        "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+        "generationConfig": {
+            "temperature": 0.7,
+            "maxOutputTokens": 2000,
+            "responseMimeType": "application/json",
+        },
+    }
 
     try:
-        import google.generativeai as genai
-    except ImportError:
-        Logger.warning("google-generativeai not installed; falling back to built-in stories")
-        return None
-
-    try:
-        genai.configure(api_key=Config.GEMINI_API_KEY)
-        model = genai.GenerativeModel("gemini-1.5-flash")
-
-        language_name = _LANGUAGE_NAMES.get(language, language)
-        prompt = (
-            f"Write a short, engaging YouTube Shorts narration script in {language_name} "
-            f"about: \"{topic}\". "
-            "Keep it factual, punchy, and about 5-7 sentences (roughly 25-35 seconds of speech "
-            "at a natural pace). Return narration text only - no title, no hashtags, no emojis, "
-            "no markdown."
+        resp = requests.post(
+            f"{GEMINI_URL}?key={Config.GEMINI_API_KEY}",
+            json=payload, timeout=40,
         )
+        resp.raise_for_status()
+        raw = resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
 
-        response = model.generate_content(prompt)
-        text = (getattr(response, "text", "") or "").strip()
-        return text or None
+        if raw.startswith("```"):
+            raw = raw.strip("`")
+            if raw.lower().startswith("json"):
+                raw = raw[4:]
+
+        data = json.loads(raw)
+
+        if not validate_script(data):
+            Logger.warning("Gemini response failed validation")
+            return None
+
+        Logger.info("Script generated via Gemini (fallback provider)")
+        return data
 
     except Exception as e:
-        Logger.warning(f"Gemini generation failed, falling back to built-in stories: {e}")
+        Logger.warning(f"Gemini API call failed: {e}")
         return None

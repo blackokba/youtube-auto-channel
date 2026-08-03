@@ -1,9 +1,10 @@
 """
 generator.py - VideoGenerator: يربط كل مراحل التوليد:
-  1. طلب سكريبت من Groq: 3 أسئلة منفصلة + عنوان/وصف/tags
-  2. تحويل narration كل سؤال لصوت خاص بيه (Piper -> gTTS fallback)
-  3. بناء الفيديو النهائي: 3 بلوكات × 20 ثانية + 5 ثواني Subscribe = 65 ثانية،
-     بصوت حاضر طول الفيديو (narration + تكة تفكير + جينغل outro).
+  1. طلب سكريبت من سلسلة مزودين: Groq -> Gemini -> OpenAI -> بنك حقائق محلي
+     (كل واحد فيه 3 حقائق حقيقية verified + أجوبة صحيحة حقيقية، بلا Option A/B/C)
+  2. جلب خلفية بصرية اختيارية من Pexels لكل سؤال (تنويع بصري)
+  3. تحويل narration كل سؤال لصوت خاص بيه (Piper -> gTTS fallback) + تصقيل صوتي
+  4. بناء الفيديو النهائي: 3 بلوكات × 20 ثانية + 5 ثواني Subscribe = 65 ثانية
 """
 import os
 import time
@@ -11,46 +12,40 @@ import time
 from src.config import Config
 from src.logger import Logger
 from src.groq_integration import generate_story_with_groq
+from src.gemini_integration import generate_story_with_gemini
+from src.openai_integration import generate_story_with_openai
+from src.local_fact_bank import pick_three_facts
+from src.pexels_integration import fetch_background_image
 from src.tts_engine import generate_audio
 from src.terminal_shorts_generator import build_terminal_short
 
 
-def _build_fallback_script(topic, language):
-    """سكريبت احتياطي محلي (3 أسئلة، محتوى مباشر بلا حشو) لو Groq طاح تمامًا."""
-    Logger.warning("Using local fallback script (Groq unavailable)")
-    base = topic[:40]
+def _get_script(topic, format_type):
+    """يجرب المزودين بالترتيب: Groq -> Gemini -> OpenAI -> بنك محلي حقيقي."""
+    script = generate_story_with_groq(topic, format_type=format_type)
+    if script:
+        Logger.success("Script generated via Groq")
+        return script
+
+    script = generate_story_with_gemini(topic, format_type=format_type)
+    if script:
+        return script
+
+    script = generate_story_with_openai(topic, format_type=format_type)
+    if script:
+        return script
+
+    Logger.warning("All AI providers failed — using verified local fact bank")
+    facts = pick_three_facts()
+    topic_tag = "".join(c for c in topic.split()[0].lower() if c.isalnum()) or "facts"
     return {
-        "questions": [
-            {
-                "lines": ["$ " + base.lower()[:34], "> fact 1 of 3", "> see below"],
-                "narration": f"Here is a precise fact about {topic}. "
-                             f"Consider the options before the answer appears.",
-                "quiz_question": f"Which statement about {base} is correct?",
-                "quiz_options": ["Option A", "Option B", "Option C"],
-                "quiz_answer_index": 0,
-            },
-            {
-                "lines": ["$ " + base.lower()[:34], "> fact 2 of 3", "> see below"],
-                "narration": f"A second specific detail about {topic} follows. "
-                             f"Take a moment to think it through.",
-                "quiz_question": "Which option is accurate?",
-                "quiz_options": ["Option A", "Option B", "Option C"],
-                "quiz_answer_index": 1,
-            },
-            {
-                "lines": ["$ " + base.lower()[:34], "> fact 3 of 3", "> see below"],
-                "narration": f"The final fact about {topic} is presented here.",
-                "quiz_question": "Which option is correct?",
-                "quiz_options": ["Option A", "Option B", "Option C"],
-                "quiz_answer_index": 0,
-            },
-        ],
-        "title": f"3 facts about {base} #shorts",
+        "questions": facts,
+        "title": f"3 real facts: {topic[:60]} #shorts",
         "description": (
-            f"Three precise facts about {topic}.\n"
-            f"#shorts #facts #quiz #education #learning"
+            f"Three verified, real facts related to {topic}.\n"
+            f"#shorts #ai #{topic_tag}"
         ),
-        "tags": ["shorts", "facts", "quiz", "education", "learning"],
+        "tags": ["shorts", "ai", "facts", "quiz", "education"],
     }
 
 
@@ -63,13 +58,10 @@ class VideoGenerator:
         يرجّع dict: {video_path, title, description, tags} أو None عند الفشل.
         """
         Logger.info("=" * 60)
-        Logger.info(f"🎬 Generating terminal short (3 questions): {topic} [{language}/{format_type}]")
+        Logger.info(f"🎬 Generating terminal short (3 verified facts): {topic} [{format_type}]")
         Logger.info("=" * 60)
 
-        script_data = generate_story_with_groq(topic, language, format_type)
-        if not script_data:
-            script_data = _build_fallback_script(topic, language)
-
+        script_data = _get_script(topic, format_type)
         ts = int(time.time())
         questions_with_audio = []
 
@@ -78,12 +70,21 @@ class VideoGenerator:
             Logger.info(f"[Q{i}/3] Narration: {narration[:80]}...")
 
             audio_path = os.path.join(Config.OUTPUT_DIR, f"audio_{ts}_q{i}.wav")
-            Logger.info(f"[Q{i}/3] Generating audio with TTS ({language})...")
-            result_path, duration = generate_audio(narration, audio_path, language)
+            Logger.info(f"[Q{i}/3] Generating audio with TTS...")
+            result_path, duration = generate_audio(narration, audio_path)
 
             if not result_path:
                 Logger.error(f"[Q{i}/3] Audio generation failed completely")
                 return None
+
+            # خلفية بصرية اختيارية من Pexels (مايوقفش الفيديو لو فشلت)
+            bg_path = None
+            if Config.PEXELS_API_KEY:
+                search_query = q.get("quiz_question", topic)[:60]
+                bg_candidate = os.path.join(Config.OUTPUT_DIR, f"bg_{ts}_q{i}.jpg")
+                bg_path = fetch_background_image(search_query, bg_candidate)
+                if bg_path:
+                    Logger.info(f"[Q{i}/3] Background image fetched from Pexels")
 
             questions_with_audio.append({
                 "lines": q["lines"],
@@ -91,6 +92,7 @@ class VideoGenerator:
                 "quiz_options": q["quiz_options"],
                 "quiz_answer_index": q["quiz_answer_index"],
                 "narration_audio_path": result_path,
+                "background_image_path": bg_path,
             })
 
         video_path = os.path.join(Config.OUTPUT_DIR, f"video_{ts}.mp4")
@@ -113,5 +115,5 @@ class VideoGenerator:
             "video_path": video_path,
             "title": script_data.get("title", topic)[:100],
             "description": script_data.get("description", ""),
-            "tags": script_data.get("tags", ["shorts"]),
+            "tags": script_data.get("tags", ["shorts", "ai"]),
         }

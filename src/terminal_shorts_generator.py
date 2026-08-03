@@ -110,16 +110,56 @@ def draw_terminal_bar(draw):
         draw.ellipse([50 + i * 42, 158, 74 + i * 42, 182], fill=color)
 
 
-def base_frame(font_small, question_num=None, total=None):
-    img = Image.new("RGB", (WIDTH, HEIGHT), BG_COLOR)
+def base_frame(font_small, question_num=None, total=None, bg=None):
+    if bg is not None:
+        img = bg.copy()
+    else:
+        img = Image.new("RGB", (WIDTH, HEIGHT), BG_COLOR)
     draw = ImageDraw.Draw(img)
     draw_logo(draw, font_small, question_num, total)
     draw_terminal_bar(draw)
     return img, draw
 
 
-def render_typing_frame(revealed_lines, partial_line, cursor_visible, font, font_small, qnum, total):
-    img, draw = base_frame(font_small, qnum, total)
+def prepare_background(image_path):
+    """
+    يحوّل صورة Pexels لخلفية مناسبة: تغطية كاملة للفريم (cover) + تمويه
+    (blur) + تعتيم (dark overlay) باش يبقى النص فوقها واضح ومقروء.
+    يرجّع PIL.Image جاهزة أو None عند الفشل.
+    """
+    try:
+        from PIL import ImageFilter, ImageEnhance
+
+        img = Image.open(image_path).convert("RGB")
+
+        src_ratio = img.width / img.height
+        target_ratio = WIDTH / HEIGHT
+        if src_ratio > target_ratio:
+            new_height = HEIGHT
+            new_width = int(new_height * src_ratio)
+        else:
+            new_width = WIDTH
+            new_height = int(new_width / src_ratio)
+        img = img.resize((new_width, new_height), Image.LANCZOS)
+
+        left = (new_width - WIDTH) // 2
+        top = (new_height - HEIGHT) // 2
+        img = img.crop((left, top, left + WIDTH, top + HEIGHT))
+
+        img = img.filter(ImageFilter.GaussianBlur(radius=12))
+        img = ImageEnhance.Brightness(img).enhance(0.55)
+
+        overlay = Image.new("RGB", (WIDTH, HEIGHT), BG_COLOR)
+        img = Image.blend(img, overlay, alpha=0.30)
+
+        return img
+    except Exception as e:
+        Logger.warning(f"Background preparation failed: {e}")
+        return None
+
+
+def render_typing_frame(revealed_lines, partial_line, cursor_visible, font, font_small, qnum, total, bg=None):
+    img, draw = base_frame(font_small, qnum, total, bg=bg)
     y = MARGIN_TOP
     for line in revealed_lines:
         color = PROMPT_COLOR if line.startswith("$") else TEXT_COLOR
@@ -175,8 +215,8 @@ def draw_quiz_box(draw, font, font_small, quiz, countdown=None, answer_revealed=
         draw.text((WIDTH / 2 - tw / 2, box_y - 90), label, font=font_small, fill=CORRECT_BORDER)
 
 
-def render_static_with_quiz(all_lines, font, font_small, quiz, qnum, total, countdown=None, answer_revealed=False):
-    img, draw = base_frame(font_small, qnum, total)
+def render_static_with_quiz(all_lines, font, font_small, quiz, qnum, total, countdown=None, answer_revealed=False, bg=None):
+    img, draw = base_frame(font_small, qnum, total, bg=bg)
     y = MARGIN_TOP
     for line in all_lines:
         color = PROMPT_COLOR if line.startswith("$") else TEXT_COLOR
@@ -335,6 +375,11 @@ def build_terminal_short(questions: list, output_path: str):
         narration_path = q["narration_audio_path"]
         narration_duration = _get_duration(narration_path)
 
+        bg_img = None
+        bg_path = q.get("background_image_path")
+        if bg_path:
+            bg_img = prepare_background(bg_path)
+
         all_lines = []
         for line in q["lines"]:
             all_lines.extend(wrap_line(line))
@@ -371,12 +416,12 @@ def build_terminal_short(questions: list, output_path: str):
             else:
                 partial = ""
             cursor_visible = (frame_idx // CURSOR_BLINK_FRAMES) % 2 == 0
-            img = render_typing_frame(lines_buffer, partial, cursor_visible, font, font_small, qi, n_questions)
+            img = render_typing_frame(lines_buffer, partial, cursor_visible, font, font_small, qi, n_questions, bg=bg_img)
             img.save(FRAMES_DIR / f"frame_{frame_idx:05d}.png")
             frame_idx += 1
 
         for _ in range(int(FPS * BLOCK_TRANSITION_HOLD)):
-            img = render_static_with_quiz(all_lines, font, font_small, q, qi, n_questions)
+            img = render_static_with_quiz(all_lines, font, font_small, q, qi, n_questions, bg=bg_img)
             img.save(FRAMES_DIR / f"frame_{frame_idx:05d}.png")
             frame_idx += 1
 
@@ -385,13 +430,13 @@ def build_terminal_short(questions: list, output_path: str):
         for i in range(thinking_frames):
             seconds_left = thinking_duration - (i / FPS)
             countdown = int(seconds_left) + 1
-            img = render_static_with_quiz(all_lines, font, font_small, q, qi, n_questions, countdown=countdown)
+            img = render_static_with_quiz(all_lines, font, font_small, q, qi, n_questions, countdown=countdown, bg=bg_img)
             img.save(FRAMES_DIR / f"frame_{frame_idx:05d}.png")
             frame_idx += 1
 
         # ---- فريمات كشف الجواب ----
         for _ in range(int(REVEAL_HOLD * FPS)):
-            img = render_static_with_quiz(all_lines, font, font_small, q, qi, n_questions, answer_revealed=True)
+            img = render_static_with_quiz(all_lines, font, font_small, q, qi, n_questions, answer_revealed=True, bg=bg_img)
             img.save(FRAMES_DIR / f"frame_{frame_idx:05d}.png")
             frame_idx += 1
 
