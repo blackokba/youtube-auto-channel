@@ -1,7 +1,13 @@
 """
-tts_engine.py - يحوّل النص لصوت.
-الأولوية: Piper TTS (مجاني، offline، جودة عالية).
-Fallback: gTTS (يحتاج انترنت، لكن أضمن فـ CI لو Piper طاح).
+tts_engine.py - يحوّل النص لصوت إنجليزي واضح واحترافي.
+الأولوية: Piper TTS (en_US-lessac-medium، جودة عالية، offline).
+Fallback: gTTS (لو Piper طاح).
+
+بعد التوليد، كيتطبق معالجة صوتية احترافية:
+  1. قص الصمت الزائد فبداية/نهاية التسجيل (silenceremove) — إحساس أنظف.
+  2. توحيد مستوى الصوت (loudnorm، EBU R128) — صوت متوازن، بلا أجزاء عالية
+     أو خافتة بزاف، سلس ومريح للسمع.
+
 كيرجّع (audio_path, duration_seconds).
 """
 import os
@@ -10,18 +16,8 @@ import subprocess
 from src.config import Config
 from src.logger import Logger
 
-# خرائط: كود اللغة -> (اسم نموذج Piper, كود لغة gTTS)
-LANG_MAP = {
-    "en": ("en_US-lessac-medium", "en"),
-    "fr": ("fr_FR-siwis-medium", "fr"),
-    "es": ("es_ES-davefx-medium", "es"),
-    "de": ("de_DE-thorsten-medium", "de"),
-    "pt": ("pt_BR-faber-medium", "pt"),
-    "it": ("it_IT-riccardo-x_low", "it"),
-    "ja": ("ja_JP-hts_nisae_7007-medium", "ja"),
-    "zh": ("zh_CN-huayan-medium", "zh-CN"),
-    "ar": ("ar_JO-kareem-medium", "ar"),
-}
+PIPER_MODEL = "en_US-lessac-medium"
+AUDIO_SR = 22050
 
 
 def _get_duration(path):
@@ -37,9 +33,8 @@ def _get_duration(path):
         return 0.0
 
 
-def _try_piper(text, output_path, language):
-    model_name, _ = LANG_MAP.get(language, LANG_MAP["en"])
-    model_path = os.path.join(Config.MODELS_DIR, f"{model_name}.onnx")
+def _try_piper(text, output_path):
+    model_path = os.path.join(Config.MODELS_DIR, f"{PIPER_MODEL}.onnx")
 
     if not os.path.exists(model_path):
         raise FileNotFoundError(f"Piper model not found: {model_path}")
@@ -52,14 +47,12 @@ def _try_piper(text, output_path, language):
         raise RuntimeError("Piper produced empty file")
 
 
-def _try_gtts(text, output_path, language):
+def _try_gtts(text, output_path):
     from gtts import gTTS
-    _, gtts_lang = LANG_MAP.get(language, LANG_MAP["en"])
-    tts = gTTS(text=text, lang=gtts_lang)
+    tts = gTTS(text=text, lang="en")
     mp3_path = output_path.rsplit(".", 1)[0] + ".mp3"
     tts.save(mp3_path)
 
-    # توحيد الصيغة لـ wav باش يخدم مع ffmpeg apad فـ terminal_shorts_generator
     subprocess.run(
         ["ffmpeg", "-y", "-i", mp3_path, output_path],
         check=True, capture_output=True,
@@ -67,22 +60,52 @@ def _try_gtts(text, output_path, language):
     os.remove(mp3_path)
 
 
+def _polish_audio(raw_path, polished_path):
+    """
+    معالجة احترافية: قص الصمت الزائد فالأطراف + توحيد مستوى الصوت (loudnorm)
+    باش يبان الصوت واضح، سلس، وبمستوى ثابت طول التسجيل.
+    """
+    subprocess.run([
+        "ffmpeg", "-y", "-i", raw_path,
+        "-af",
+        "silenceremove=start_periods=1:start_duration=0.1:start_threshold=-45dB:"
+        "detection=peak,"
+        "silenceremove=stop_periods=1:stop_duration=0.3:stop_threshold=-45dB:"
+        "detection=peak,"
+        "loudnorm=I=-16:TP=-1.5:LRA=11,"
+        "highpass=f=80,lowpass=f=9000",
+        "-ar", str(AUDIO_SR), "-ac", "1",
+        polished_path,
+    ], check=True, capture_output=True)
+
+
 def generate_audio(text, output_path, language="en"):
     """
-    يرجّع (path, duration) عند النجاح، أو (None, 0.0) عند الفشل الكامل.
+    يولّد صوت إنجليزي واضح وسلس. يرجّع (path, duration) عند النجاح،
+    أو (None, 0.0) عند الفشل الكامل. حجة language محتفظ بيها للتوافق لكن
+    الصوت دائمًا إنجليزي.
     """
+    raw_path = output_path.rsplit(".", 1)[0] + "_raw.wav"
+
     try:
-        _try_piper(text, output_path, language)
-        Logger.success(f"Audio generated with Piper ({language})")
+        _try_piper(text, raw_path)
+        Logger.success("Audio generated with Piper (en)")
     except Exception as e:
         Logger.warning(f"Piper TTS failed: {e}")
-        Logger.info(f"Falling back to gTTS for language '{language}'...")
+        Logger.info("Falling back to gTTS (en)...")
         try:
-            _try_gtts(text, output_path, language)
-            Logger.success(f"Audio generated with gTTS ({language})")
+            _try_gtts(text, raw_path)
+            Logger.success("Audio generated with gTTS (en)")
         except Exception as e2:
             Logger.error(f"gTTS also failed: {e2}")
             return None, 0.0
+
+    try:
+        _polish_audio(raw_path, output_path)
+        os.remove(raw_path)
+    except Exception as e:
+        Logger.warning(f"Audio polishing failed, using raw audio: {e}")
+        os.replace(raw_path, output_path)
 
     duration = _get_duration(output_path)
     return output_path, duration

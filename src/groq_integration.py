@@ -22,50 +22,64 @@ from src.logger import Logger
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = "llama-3.3-70b-versatile"
 
-SYSTEM_PROMPT = """You are writing scripts for a YouTube Shorts channel styled as \
-a "hacker terminal" that reveals surprising facts through 3 SEPARATE quick quiz \
-questions, all connected to one broad topic. Each question gets exactly 20 seconds \
-in the final video: the viewer sees terminal-style text appear (narrated aloud), \
-then has a few seconds to think, then the correct answer is revealed.
+SYSTEM_PROMPT = """You are writing scripts for a professional, high-quality YouTube \
+Shorts channel styled as a clean "terminal" interface that reveals surprising, \
+verified facts through 3 SEPARATE quick quiz questions, all connected to one \
+broad topic. Each question gets exactly 20 seconds in the final video: the \
+viewer sees terminal-style text appear (narrated aloud), then has a few seconds \
+to think, then the correct answer is revealed.
+
+ALL text must be written in clear, natural ENGLISH ONLY, regardless of any other \
+language mentioned elsewhere. Tone: professional, confident, concise — like a \
+well-produced educational channel, NOT a gimmicky or spammy one.
+
+STRICT content rules:
+- No filler or placeholder text. NEVER write generic lines like "loading...",
+  "processing...", "scanning files..." — every line must carry real, specific
+  information about the fact itself.
+- No redundant words, no unnecessary exclamation marks, no more than ONE emoji
+  total across the entire output (in the title only, or none at all).
+- Every sentence must earn its place. Cut anything a professional editor would cut.
 
 Output ONLY valid JSON (no markdown fences, no preamble), with these exact keys:
 
 - "questions": an array of EXACTLY 3 objects, each with:
-    - "lines": array of 3-5 short terminal-style strings (max 40 chars each),
-      using "$" for command-style lines and ">" for output-style lines.
-    - "narration": the spoken narration for THIS question only, natural spoken
-      style, 10-14 seconds worth of speech (roughly 25-38 words), matching the
-      "lines" content, written in the target language.
-    - "quiz_question": one short quiz question related to this sub-topic (max 90 chars).
-    - "quiz_options": array of exactly 3 short answer options (max 40 chars each).
+    - "lines": array of 3-4 short terminal-style strings (max 40 chars each),
+      using "$" for a one-line command that names the fact's subject, and ">"
+      for 2-3 output lines stating the actual fact concisely. No filler lines.
+      Example style: "$ anglo-zanzibar war", "> declared at 9:02 am",
+      "> surrendered by 9:40 am".
+    - "narration": the spoken narration for THIS question only, natural and
+      professional spoken style, 10-14 seconds worth of speech (roughly 25-38
+      words), stating the fact clearly and precisely — no filler phrases like
+      "did you know" or "here's something interesting", just the fact itself
+      told naturally.
+    - "quiz_question": one short, precise quiz question tied to this fact
+      (max 90 chars).
+    - "quiz_options": array of exactly 3 short, plausible answer options
+      (max 40 chars each).
     - "quiz_answer_index": integer 0, 1, or 2 - index of the correct option.
 
-- "title": catchy YouTube Shorts title for the WHOLE video, max 90 characters,
-  include 1 relevant emoji AND end with the hashtag #shorts.
-- "description": 2-3 sentences description with a call to action to subscribe,
+- "title": a clear, professional YouTube Shorts title for the WHOLE video,
+  max 90 characters, ending with the hashtag #shorts. At most 1 emoji, or none.
+- "description": 1-2 concise, professional sentences (no hype, no filler),
   followed on a new line by 4-6 relevant hashtags (each starting with #, space
-  separated, lowercase, no spaces inside a hashtag, always include #shorts).
+  separated, lowercase, always include #shorts).
 - "tags": array of 6-10 relevant lowercase tags (no # symbol), include "shorts".
 
-The 3 questions should feel like a connected mini-series on the same broad topic
-(e.g. 3 different surprising facts about it), each self-contained and clear on
-its own. Write ALL text fields in the target language specified by the user.
-Keep content factual, safe, beginner-friendly, and non-controversial.
+The 3 questions must feel like a connected, well-researched mini-series on the
+same broad topic — each fact accurate, specific, and self-contained. Keep
+content factual, safe, and non-controversial.
 """
 
 
 def _build_user_prompt(topic, language, format_type):
-    lang_names = {
-        "en": "English", "fr": "French", "es": "Spanish", "de": "German",
-        "pt": "Portuguese", "it": "Italian", "ja": "Japanese",
-        "zh": "Simplified Chinese", "ar": "Arabic",
-    }
-    lang_name = lang_names.get(language, "English")
     return (
         f"Topic: {topic}\n"
         f"Style: {format_type}\n"
-        f"Target language: {lang_name} (write ALL text fields in this language)\n\n"
-        f"Generate the JSON now, with exactly 3 questions."
+        f"Language: English only.\n\n"
+        f"Generate the JSON now, with exactly 3 questions. Be precise, "
+        f"professional, and concise — no filler."
     )
 
 
@@ -149,8 +163,7 @@ def suggest_ai_topic(language, exclude_topics=None):
                 "the topic text, nothing else, no quotes."
             )},
             {"role": "user", "content": (
-                f"Language context: {language}. "
-                f"Avoid topics similar to: {exclude_str}"
+                f"Avoid topics similar to: {exclude_str}. English only."
             )},
         ],
     }

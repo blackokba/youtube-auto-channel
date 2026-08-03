@@ -27,7 +27,7 @@ class Config:
     DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL", "")
 
     # ==================== إعدادات المحتوى ====================
-    LANGUAGES = ["en", "fr", "es", "de", "pt", "it", "ja", "zh", "ar"]
+    LANGUAGES = ["en"]   # إنجليزية فقط — احترافية وثابتة
 
     # كل الصيغ كتستعمل نفس المحرك البصري (Terminal Style) بأسلوب سردي مختلف
     VIDEO_FORMATS = ["quiz", "facts", "news"]

@@ -16,41 +16,41 @@ from src.terminal_shorts_generator import build_terminal_short
 
 
 def _build_fallback_script(topic, language):
-    """سكريبت احتياطي محلي (3 أسئلة بسيطة) لو Groq طاح تمامًا."""
+    """سكريبت احتياطي محلي (3 أسئلة، محتوى مباشر بلا حشو) لو Groq طاح تمامًا."""
     Logger.warning("Using local fallback script (Groq unavailable)")
     base = topic[:40]
     return {
         "questions": [
             {
-                "lines": ["$ loading fact 1/3...", f"> topic: {base}", "> processing..."],
-                "narration": f"Here is an interesting fact about {topic}. "
-                             f"Think about the answer before it's revealed.",
-                "quiz_question": f"True or false: this fact about {base} is surprising?",
-                "quiz_options": ["True", "False", "Not sure"],
+                "lines": ["$ " + base.lower()[:34], "> fact 1 of 3", "> see below"],
+                "narration": f"Here is a precise fact about {topic}. "
+                             f"Consider the options before the answer appears.",
+                "quiz_question": f"Which statement about {base} is correct?",
+                "quiz_options": ["Option A", "Option B", "Option C"],
                 "quiz_answer_index": 0,
             },
             {
-                "lines": ["$ loading fact 2/3...", "> digging deeper", "> found something ✅"],
-                "narration": f"Here is a second surprising detail related to {topic}. "
-                             f"Take a moment to think about it.",
-                "quiz_question": "Which option seems most accurate?",
+                "lines": ["$ " + base.lower()[:34], "> fact 2 of 3", "> see below"],
+                "narration": f"A second specific detail about {topic} follows. "
+                             f"Take a moment to think it through.",
+                "quiz_question": "Which option is accurate?",
                 "quiz_options": ["Option A", "Option B", "Option C"],
                 "quiz_answer_index": 1,
             },
             {
-                "lines": ["$ loading fact 3/3...", "> final data point", "> ready ✅"],
-                "narration": f"And finally, one last fact about {topic} to test your knowledge.",
-                "quiz_question": "Ready for the final answer?",
-                "quiz_options": ["Yes", "No", "Maybe"],
+                "lines": ["$ " + base.lower()[:34], "> fact 3 of 3", "> see below"],
+                "narration": f"The final fact about {topic} is presented here.",
+                "quiz_question": "Which option is correct?",
+                "quiz_options": ["Option A", "Option B", "Option C"],
                 "quiz_answer_index": 0,
             },
         ],
-        "title": f"🤯 3 facts about {base} #shorts",
+        "title": f"3 facts about {base} #shorts",
         "description": (
-            f"3 surprising facts about {topic}. Subscribe for more!\n"
-            f"#shorts #facts #quiz #didyouknow #ai #learning"
+            f"Three precise facts about {topic}.\n"
+            f"#shorts #facts #quiz #education #learning"
         ),
-        "tags": ["shorts", "facts", "quiz", "ai", "didyouknow"],
+        "tags": ["shorts", "facts", "quiz", "education", "learning"],
     }
 
 
