@@ -155,7 +155,11 @@ def test_connections():
         except Exception as e:
             print(f"Groq API:     ❌ {e}")
     else:
-        print("Groq API:     ❌ not configured (will use fallback templates)")
+        print("Groq API:     ❌ not configured (will use fallback providers)")
+
+    print(f"Gemini API:   {'✅ configured (fallback)' if Config.GEMINI_API_KEY else '➖ not set (optional)'}")
+    print(f"OpenAI API:   {'✅ configured (fallback)' if Config.OPENAI_API_KEY else '➖ not set (optional)'}")
+    print(f"Pexels API:   {'✅ configured (backgrounds)' if Config.PEXELS_API_KEY else '➖ not set (optional)'}")
 
     try:
         from src.tts_engine import generate_audio
