@@ -36,8 +36,11 @@ class Config:
     VIDEO_WIDTH = 1080
     VIDEO_HEIGHT = 1920
     VIDEO_FPS = 30
-    VIDEO_DURATION_SECONDS = 60.0   # طول ثابت لكل شورت
-    THINKING_SECONDS = 10.0         # وقت التفكير قبل كشف الجواب
+
+    NUM_QUESTIONS = 3               # عدد الأسئلة بكل فيديو
+    SECONDS_PER_QUESTION = 20.0     # كل سؤال = 20 ثانية بالضبط
+    OUTRO_SECONDS = 5.0             # بطاقة Subscribe فالآخر
+    VIDEO_DURATION_SECONDS = NUM_QUESTIONS * SECONDS_PER_QUESTION + OUTRO_SECONDS  # 65.0
 
     # ==================== إعدادات الرفع ====================
     AUTO_UPLOAD = os.environ.get("AUTO_UPLOAD", "true").lower() == "true"

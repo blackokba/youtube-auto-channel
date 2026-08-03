@@ -1,10 +1,17 @@
 """
-groq_integration.py - يولّد سكريبت الفيديو الكامل (أسطر Terminal + كويز + narration
-+ عنوان/وصف/tags) عبر Groq API (Llama 3.3 70B، مجاني وسريع جدًا).
+groq_integration.py - يولّد سكريبت الفيديو الكامل عبر Groq API (Llama 3.3 70B):
+3 أسئلة منفصلة (كل واحد بأسطر Terminal + كويز + narration خاص بيه)
++ عنوان/وصف/tags عامين للفيديو كامل.
 
-المخرج (dict) بالضبط بالصيغة اللي كيحتاجها:
-  - src/terminal_shorts_generator.py (lines, quiz_question, quiz_options, quiz_answer_index)
-  - main.py / uploader.py (title, description, tags, narration)
+المخرج (dict):
+  {
+    "questions": [
+        {"lines": [...], "narration": "...", "quiz_question": "...",
+         "quiz_options": [...3], "quiz_answer_index": 0},
+        ... (3 عناصر)
+    ],
+    "title": "...", "description": "...", "tags": [...]
+  }
 """
 import json
 import requests
@@ -15,28 +22,35 @@ from src.logger import Logger
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = "llama-3.3-70b-versatile"
 
-SYSTEM_PROMPT = """You are writing ultra-short, punchy educational scripts for a \
-YouTube Shorts channel styled as a "hacker terminal" revealing surprising facts, \
-ending with a quiz question the viewer must think about for 10 seconds before the \
-answer is revealed.
+SYSTEM_PROMPT = """You are writing scripts for a YouTube Shorts channel styled as \
+a "hacker terminal" that reveals surprising facts through 3 SEPARATE quick quiz \
+questions, all connected to one broad topic. Each question gets exactly 20 seconds \
+in the final video: the viewer sees terminal-style text appear (narrated aloud), \
+then has a few seconds to think, then the correct answer is revealed.
 
 Output ONLY valid JSON (no markdown fences, no preamble), with these exact keys:
-- "lines": array of 4-7 short terminal-style strings (max 45 chars each), e.g.
-  "$ loading fact...", "> did you know...", "> ...", using "$" for command-style
-  lines and ">" for output-style lines.
-- "narration": the full spoken narration matching the lines, natural spoken style,
-  35-45 seconds worth of speech (roughly 90-130 words), written in the target
-  language given.
-- "quiz_question": one short quiz question related to the topic (max 90 chars).
-- "quiz_options": array of exactly 3 short answer options (max 40 chars each).
-- "quiz_answer_index": integer 0, 1, or 2 - index of the correct option.
-- "title": catchy YouTube Shorts title, max 90 characters, include 1 relevant emoji.
-- "description": 2-3 sentences description with a call to action to subscribe.
+
+- "questions": an array of EXACTLY 3 objects, each with:
+    - "lines": array of 3-5 short terminal-style strings (max 40 chars each),
+      using "$" for command-style lines and ">" for output-style lines.
+    - "narration": the spoken narration for THIS question only, natural spoken
+      style, 10-14 seconds worth of speech (roughly 25-38 words), matching the
+      "lines" content, written in the target language.
+    - "quiz_question": one short quiz question related to this sub-topic (max 90 chars).
+    - "quiz_options": array of exactly 3 short answer options (max 40 chars each).
+    - "quiz_answer_index": integer 0, 1, or 2 - index of the correct option.
+
+- "title": catchy YouTube Shorts title for the WHOLE video, max 90 characters,
+  include 1 relevant emoji AND end with the hashtag #shorts.
+- "description": 2-3 sentences description with a call to action to subscribe,
+  followed on a new line by 4-6 relevant hashtags (each starting with #, space
+  separated, lowercase, no spaces inside a hashtag, always include #shorts).
 - "tags": array of 6-10 relevant lowercase tags (no # symbol), include "shorts".
 
-Write "narration", "lines", "quiz_question", "quiz_options", "title", and
-"description" ALL in the target language specified by the user. Keep content
-factual, safe, beginner-friendly, and non-controversial.
+The 3 questions should feel like a connected mini-series on the same broad topic
+(e.g. 3 different surprising facts about it), each self-contained and clear on
+its own. Write ALL text fields in the target language specified by the user.
+Keep content factual, safe, beginner-friendly, and non-controversial.
 """
 
 
@@ -51,7 +65,7 @@ def _build_user_prompt(topic, language, format_type):
         f"Topic: {topic}\n"
         f"Style: {format_type}\n"
         f"Target language: {lang_name} (write ALL text fields in this language)\n\n"
-        f"Generate the JSON now."
+        f"Generate the JSON now, with exactly 3 questions."
     )
 
 
@@ -67,7 +81,7 @@ def generate_story_with_groq(topic, language="en", format_type="quiz"):
     payload = {
         "model": MODEL,
         "temperature": 0.9,
-        "max_tokens": 1200,
+        "max_tokens": 2000,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": _build_user_prompt(topic, language, format_type)},
@@ -79,7 +93,7 @@ def generate_story_with_groq(topic, language="en", format_type="quiz"):
     }
 
     try:
-        resp = requests.post(GROQ_URL, headers=headers, json=payload, timeout=30)
+        resp = requests.post(GROQ_URL, headers=headers, json=payload, timeout=40)
         resp.raise_for_status()
         raw = resp.json()["choices"][0]["message"]["content"].strip()
 
@@ -90,11 +104,19 @@ def generate_story_with_groq(topic, language="en", format_type="quiz"):
 
         data = json.loads(raw)
 
-        required = ["lines", "narration", "quiz_question", "quiz_options",
-                    "quiz_answer_index", "title", "description", "tags"]
-        for key in required:
+        if "questions" not in data or len(data["questions"]) != 3:
+            Logger.warning("Groq response does not contain exactly 3 questions")
+            return None
+
+        for q in data["questions"]:
+            for key in ("lines", "narration", "quiz_question", "quiz_options", "quiz_answer_index"):
+                if key not in q:
+                    Logger.warning(f"Groq question missing key: {key}")
+                    return None
+
+        for key in ("title", "description", "tags"):
             if key not in data:
-                Logger.warning(f"Groq response missing key: {key}")
+                Logger.warning(f"Groq response missing top-level key: {key}")
                 return None
 
         return data
@@ -121,9 +143,10 @@ def suggest_ai_topic(language, exclude_topics=None):
         "max_tokens": 60,
         "messages": [
             {"role": "system", "content": (
-                "You suggest ONE short, catchy, surprising educational video topic "
-                "(under 12 words) for a general-knowledge Shorts channel. "
-                "Output ONLY the topic text, nothing else, no quotes."
+                "You suggest ONE short, catchy, surprising broad educational video "
+                "topic (under 12 words) that can be split into 3 related quiz "
+                "questions, for a general-knowledge Shorts channel. Output ONLY "
+                "the topic text, nothing else, no quotes."
             )},
             {"role": "user", "content": (
                 f"Language context: {language}. "
