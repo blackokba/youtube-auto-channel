@@ -32,8 +32,23 @@ class Config:
     # ==================== إعدادات المحتوى ====================
     LANGUAGES = ["en"]   # إنجليزية فقط — احترافية وثابتة
 
-    # كل الصيغ كتستعمل نفس المحرك البصري (Terminal Style) بأسلوب سردي مختلف
+    # الأسلوب البصري: "stickman" (الافتراضي) أو "terminal" (الأسلوب القديم)
+    VIDEO_STYLE = os.environ.get("VIDEO_STYLE", "stickman").strip().lower()
+
+    # صيغ أسلوب Terminal القديم
     VIDEO_FORMATS = ["quiz", "facts", "news"]
+
+    # صيغ أسلوب Stickman: explainer (سؤال فضول)، myth (خرافة مقابل حقيقة)، story (حوار بشخصيتين)
+    STICKMAN_FORMATS = ["explainer", "myth", "story"]
+
+    # ==================== إعدادات Stickman ====================
+    STICKMAN_WIDTH = int(os.environ.get("STICKMAN_WIDTH", "720"))   # 720 (سريع) أو 1080 (أبطأ)
+    SCENE_PAD_SECONDS = 0.45         # صمت قصير بعد نهاية كلام كل مشهد
+    MIN_SCENE_SECONDS = 2.5
+    MUSIC_DIR = os.path.join(BASE_DIR, "assets", "music")   # ضع هنا ملفات mp3 (اختياري)
+    MUSIC_VOLUME = float(os.environ.get("MUSIC_VOLUME", "0.07"))
+    # للاختبار فقط: لو فشل كل محركات الصوت، يولّد صمتًا بمدة تقريبية بدل إيقاف الفيديو
+    ALLOW_SILENT_TTS = os.environ.get("ALLOW_SILENT_TTS", "0") == "1"
 
     # ==================== إعدادات الفيديو (Terminal Shorts) ====================
     VIDEO_WIDTH = 1080
@@ -51,6 +66,10 @@ class Config:
 
     # ==================== الجدولة (وضع --schedule المحلي) ====================
     SCHEDULE_INTERVAL_HOURS = int(os.environ.get("SCHEDULE_INTERVAL_HOURS", "6"))
+
+    @classmethod
+    def formats(cls):
+        return cls.STICKMAN_FORMATS if cls.VIDEO_STYLE == "stickman" else cls.VIDEO_FORMATS
 
     @classmethod
     def ensure_dirs(cls):
@@ -71,7 +90,11 @@ class Config:
         print(f"YOUTUBE_REFRESH_TOKEN: {'✅ set' if cls.YOUTUBE_REFRESH_TOKEN else '❌ missing'}")
         print(f"DISCORD_WEBHOOK_URL:   {'✅ set' if cls.DISCORD_WEBHOOK_URL else '➖ not set'}")
         print(f"LANGUAGES:             {cls.LANGUAGES}")
-        print(f"VIDEO_FORMATS:         {cls.VIDEO_FORMATS}")
+        print(f"VIDEO_STYLE:           {cls.VIDEO_STYLE}")
+        print(f"VIDEO_FORMATS:         {cls.formats()}")
         print(f"AUTO_UPLOAD:           {cls.AUTO_UPLOAD}")
-        print(f"VIDEO_DURATION:        {cls.VIDEO_DURATION_SECONDS}s")
+        if cls.VIDEO_STYLE == "stickman":
+            print(f"STICKMAN_WIDTH:        {cls.STICKMAN_WIDTH}px")
+        else:
+            print(f"VIDEO_DURATION:        {cls.VIDEO_DURATION_SECONDS}s")
         print("=" * 60 + "\n")

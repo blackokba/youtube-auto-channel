@@ -9,15 +9,17 @@ generator.py - VideoGenerator: يربط كل مراحل التوليد:
 import os
 import time
 
+from src import stickman_engine
+from src.audio_utils import LEAD_SECONDS, build_voice_track, mix_music, pick_music
 from src.config import Config
 from src.logger import Logger
-from src.groq_integration import generate_story_with_groq
-from src.gemini_integration import generate_story_with_gemini
-from src.openai_integration import generate_story_with_openai
+from src.groq_integration import generate_story_with_groq, generate_stickman_with_groq
+from src.gemini_integration import generate_story_with_gemini, generate_stickman_with_gemini
+from src.openai_integration import generate_story_with_openai, generate_stickman_with_openai
+from src.stickman_bank import pick_story
 from src.local_fact_bank import pick_three_facts
 from src.pexels_integration import fetch_background_image
 from src.tts_engine import generate_audio
-from src.terminal_shorts_generator import build_terminal_short
 
 
 def _get_script(topic, format_type):
@@ -49,14 +51,115 @@ def _get_script(topic, format_type):
     }
 
 
+OUTRO_SCENE = {
+    "narration": "Follow for more fun facts.",
+    "chars": [{"pose": "wave"}],
+    "title": "FOLLOW FOR MORE|FUN FACTS",
+    "icons": ["heart"],
+}
+
+
+def _get_stickman_script(topic, format_type, force_bank=False):
+    """يجرب المزودين بالترتيب: Groq -> Gemini -> OpenAI -> قصة جاهزة محلية."""
+    if not force_bank:
+        for name, fn in (("Groq", generate_stickman_with_groq),
+                         ("Gemini", generate_stickman_with_gemini),
+                         ("OpenAI", generate_stickman_with_openai)):
+            script = fn(topic, format_type)
+            if script:
+                Logger.success(f"Stickman script generated via {name}")
+                return script
+        Logger.warning("All AI providers failed - using a built-in story")
+    return pick_story(topic)
+
+
 class VideoGenerator:
     def __init__(self):
         Config.ensure_dirs()
 
-    def generate_video(self, topic: str, language: str = "en", format_type: str = "quiz"):
+    def generate_video(self, topic: str, language: str = "en", format_type: str = None,
+                       force_bank: bool = False):
         """
         يرجّع dict: {video_path, title, description, tags} أو None عند الفشل.
         """
+        if Config.VIDEO_STYLE == "terminal":
+            return self._generate_terminal(topic, language, format_type or "quiz")
+        return self._generate_stickman(topic, format_type or "explainer", force_bank)
+
+    # ------------------------------------------------------------ stickman
+    def _generate_stickman(self, topic, format_type, force_bank=False):
+        Logger.info("=" * 60)
+        Logger.info(f"🎬 Generating stickman short: {topic} [{format_type}]")
+        Logger.info("=" * 60)
+
+        script = _get_stickman_script(topic, format_type, force_bank)
+        scenes = list(script["scenes"]) + [dict(OUTRO_SCENE)]
+        ts = int(time.time())
+        temp_files = []
+
+        try:
+            audio_files, durations = [], []
+            for i, scene in enumerate(scenes, start=1):
+                Logger.info(f"[{i}/{len(scenes)}] {scene['narration'][:70]}...")
+                path = os.path.join(Config.OUTPUT_DIR, f"audio_{ts}_s{i}.wav")
+                temp_files.append(path)
+                result, dur = generate_audio(scene["narration"], path)
+                if not result:
+                    Logger.error(f"[{i}/{len(scenes)}] Audio generation failed completely")
+                    return None
+                audio_files.append(result)
+                length = dur + LEAD_SECONDS + Config.SCENE_PAD_SECONDS
+                durations.append(stickman_engine.quantize(max(Config.MIN_SCENE_SECONDS, length)))
+
+            total = sum(durations)
+            Logger.info(f"Total video length: {total:.1f}s across {len(scenes)} scenes")
+
+            voice = os.path.join(Config.OUTPUT_DIR, f"voice_{ts}.wav")
+            temp_files.append(voice)
+            build_voice_track(audio_files, durations, voice)
+
+            final_audio = voice
+            music = pick_music(Config.MUSIC_DIR)
+            if music:
+                Logger.info(f"Mixing background music: {os.path.basename(music)}")
+                mixed = os.path.join(Config.OUTPUT_DIR, f"mix_{ts}.wav")
+                temp_files.append(mixed)
+                final_audio = mix_music(voice, music, mixed, total, Config.MUSIC_VOLUME)
+
+            video_path = os.path.join(Config.OUTPUT_DIR, f"video_{ts}.mp4")
+            Logger.info(f"Rendering stickman animation ({Config.STICKMAN_WIDTH}px wide)...")
+            try:
+                frames = stickman_engine.render(scenes, durations, video_path, final_audio,
+                                                width=Config.STICKMAN_WIDTH,
+                                                default_theme=script.get("theme", "light"))
+            except Exception as e:
+                Logger.error(f"Video rendering failed: {e}")
+                return None
+            Logger.info(f"Rendered {frames} frames")
+        finally:
+            for f in temp_files:
+                try:
+                    os.remove(f)
+                except OSError:
+                    pass
+
+        if not os.path.exists(video_path):
+            Logger.error("Final video file was not created")
+            return None
+
+        size_mb = os.path.getsize(video_path) / (1024 * 1024)
+        Logger.success(f"Final video saved: {size_mb:.2f} MB")
+        return {
+            "video_path": video_path,
+            "title": script.get("title", topic)[:100],
+            "description": script.get("description", ""),
+            "tags": script.get("tags", ["shorts"]),
+        }
+
+    # ------------------------------------------------------------ terminal (قديم)
+    def _generate_terminal(self, topic: str, language: str = "en", format_type: str = "quiz"):
+        from src.terminal_shorts_generator import build_terminal_short
+
         Logger.info("=" * 60)
         Logger.info(f"🎬 Generating terminal short (3 verified facts): {topic} [{format_type}]")
         Logger.info("=" * 60)

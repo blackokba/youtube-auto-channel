@@ -8,8 +8,6 @@ from datetime import datetime
 from src.config import Config
 from src.logger import Logger
 from src.generator import VideoGenerator
-from src.uploader import YouTubeUploader
-from src.scheduler import VideoScheduler
 from src.notifications import send_discord_notification
 
 Config.ensure_dirs()
@@ -35,7 +33,7 @@ def pick_language():
 
 
 def pick_format():
-    return random.choice(Config.VIDEO_FORMATS)
+    return random.choice(Config.formats())
 
 
 def get_next_topic(language):
@@ -85,10 +83,10 @@ def record_upload(video_id, title, topic, language, format_type):
         json.dump(history, f, ensure_ascii=False, indent=2)
 
 
-def generate_and_upload_video(topic=None, language=None, format_type=None):
+def generate_and_upload_video(topic=None, language=None, format_type=None, force_bank=False):
     try:
         Logger.info("=" * 60)
-        Logger.info("🎬 Starting Terminal-Style Short Generation")
+        Logger.info(f"🎬 Starting {Config.VIDEO_STYLE.title()}-Style Short Generation")
         Logger.info("=" * 60)
 
         if not language:
@@ -101,7 +99,7 @@ def generate_and_upload_video(topic=None, language=None, format_type=None):
         Logger.info(f"Topic: {topic} [{language}/{format_type}]")
 
         generator = VideoGenerator()
-        video_data = generator.generate_video(topic, language, format_type)
+        video_data = generator.generate_video(topic, language, format_type, force_bank=force_bank)
 
         if not video_data:
             Logger.error("Video generation failed")
@@ -111,6 +109,7 @@ def generate_and_upload_video(topic=None, language=None, format_type=None):
         Logger.success("Video generated successfully")
 
         if Config.AUTO_UPLOAD:
+            from src.uploader import YouTubeUploader
             Logger.info("Uploading to YouTube...")
             uploader = YouTubeUploader()
             video_id = uploader.upload_video(
@@ -131,7 +130,7 @@ def generate_and_upload_video(topic=None, language=None, format_type=None):
                 send_discord_notification(f"Upload failed for topic: {topic}", is_error=True)
                 return False
         else:
-            Logger.info("Auto-upload disabled - video ready in output/")
+            Logger.info(f"Auto-upload disabled - video ready: {video_data['video_path']}")
             return True
 
     except Exception as e:
@@ -183,6 +182,7 @@ def test_connections():
 
     if all([Config.YOUTUBE_CLIENT_ID, Config.YOUTUBE_CLIENT_SECRET, Config.YOUTUBE_REFRESH_TOKEN]):
         try:
+            from src.uploader import YouTubeUploader
             uploader = YouTubeUploader()
             uploader.get_authenticated_service()
             print("YouTube API:  ✅ OK")
@@ -224,14 +224,40 @@ def show_stats():
 
 
 def print_usage():
-    print("Usage: python main.py [--once] [--topic 'topic name' [--lang en] [--format quiz]] "
-          "[--schedule] [--config] [--test] [--stats] [--list-topics]")
+    print("Usage: python main.py [--once] [--topic 'topic name' [--lang en] [--format explainer]] "
+          "[--demo] [--no-upload] [--style stickman|terminal] "
+          "[--schedule] [--config] [--test] [--stats] [--list-topics]\n"
+          "  --demo       فيديو تجريبي من قصة جاهزة بلا إنترنت ولا رفع\n"
+          "  --no-upload  يولّد الفيديو فقط بدون رفعه إلى يوتيوب")
+
+
+def _pop_flag(argv, name):
+    if name in argv:
+        argv.remove(name)
+        return True
+    return False
 
 
 if __name__ == "__main__":
     args = sys.argv[1:]
 
-    if not args or args[0] == "--once":
+    if _pop_flag(args, "--no-upload"):
+        Config.AUTO_UPLOAD = False
+    if "--style" in args:
+        idx = args.index("--style")
+        if idx + 1 < len(args):
+            Config.VIDEO_STYLE = args[idx + 1].strip().lower()
+        args = args[:idx] + args[idx + 2:]
+
+    if args and args[0] == "--demo":
+        Config.AUTO_UPLOAD = False
+        Config.ALLOW_SILENT_TTS = True     # يعمل حتى بدون Piper/إنترنت (الصوت يصير صامتًا)
+        Config.VIDEO_STYLE = "stickman"
+        topic = " ".join(args[1:]) or "demo"
+        success = generate_and_upload_video(topic, "en", "explainer", force_bank=True)
+        sys.exit(0 if success else 1)
+
+    elif not args or args[0] == "--once":
         Logger.info("Generating one terminal-style short...")
         success = generate_and_upload_video()
         sys.exit(0 if success else 1)
@@ -257,6 +283,7 @@ if __name__ == "__main__":
         sys.exit(0 if success else 1)
 
     elif args[0] == "--schedule":
+        from src.scheduler import VideoScheduler
         scheduler = VideoScheduler(generate_and_upload_video)
         scheduler.start()
 

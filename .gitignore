@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.env
+models/
+output/*
+!output/.gitkeep
+credentials*.json
+token*.json

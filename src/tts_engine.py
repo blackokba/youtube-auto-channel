@@ -38,6 +38,9 @@ def _try_piper(text, output_path):
 
     if not os.path.exists(model_path):
         raise FileNotFoundError(f"Piper model not found: {model_path}")
+    if not os.path.exists(model_path + ".json"):
+        raise FileNotFoundError(
+            f"Piper model config missing: {model_path}.json (download the .onnx.json file too)")
 
     cmd = ["piper", "--model", model_path, "--output_file", output_path]
     result = subprocess.run(cmd, input=text, text=True, capture_output=True, timeout=60)
@@ -58,6 +61,16 @@ def _try_gtts(text, output_path):
         check=True, capture_output=True,
     )
     os.remove(mp3_path)
+
+
+def _make_silent(text, output_path):
+    """للاختبار فقط (ALLOW_SILENT_TTS=1): صمت بمدة تقريبية حسب عدد الكلمات."""
+    seconds = max(2.0, len(text.split()) * 0.38)
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+         f"anullsrc=r={AUDIO_SR}:cl=mono", "-t", f"{seconds:.2f}", output_path],
+        check=True, capture_output=True,
+    )
 
 
 def _polish_audio(raw_path, polished_path):
@@ -98,6 +111,10 @@ def generate_audio(text, output_path, language="en"):
             Logger.success("Audio generated with gTTS (en)")
         except Exception as e2:
             Logger.error(f"gTTS also failed: {e2}")
+            if Config.ALLOW_SILENT_TTS:
+                Logger.warning("ALLOW_SILENT_TTS=1 -> generating silent placeholder audio")
+                _make_silent(text, output_path)
+                return output_path, _get_duration(output_path)
             return None, 0.0
 
     try:
