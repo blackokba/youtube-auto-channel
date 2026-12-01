@@ -1,0 +1,108 @@
+name: Daily Stickman YouTube Upload (100% Free)
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      auto_upload:
+        description: 'ارفع الفيديو إلى يوتيوب؟ (false = يولّد الفيديو فقط لتراجعه من Artifacts)'
+        type: choice
+        options: ['true', 'false']
+        default: 'true'
+
+# مطلوب لحفظ ملفات data/ (المواضيع المستعملة وسجل الرفع) داخل المستودع
+permissions:
+  contents: write
+
+# تشغيل واحد فقط في كل مرة حتى لا يتعارض الحفظ
+concurrency:
+  group: youtube-auto-channel
+  cancel-in-progress: false
+
+jobs:
+  generate-and-upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+          cache: 'pip'
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Cache Piper voice model
+        id: piper-cache
+        uses: actions/cache@v4
+        with:
+          path: models/piper
+          key: piper-en_US-lessac-medium-v2
+
+      - name: Download Piper voice model (English)
+        if: steps.piper-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p models/piper
+          M=en_US-lessac-medium
+          for BASE in \
+            "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium" \
+            "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/lessac/medium"; do
+            rm -f models/piper/$M.onnx models/piper/$M.onnx.json
+            if wget -q --timeout=60 -O models/piper/$M.onnx "$BASE/$M.onnx" \
+               && wget -q --timeout=60 -O models/piper/$M.onnx.json "$BASE/$M.onnx.json" \
+               && [ -s models/piper/$M.onnx ] && [ -s models/piper/$M.onnx.json ]; then
+              echo "Piper model downloaded from $BASE"
+              break
+            fi
+            rm -f models/piper/$M.onnx models/piper/$M.onnx.json
+          done
+          ls -la models/piper/
+          if [ ! -s models/piper/$M.onnx ]; then
+            echo "::warning::Piper model download failed - gTTS fallback voice will be used"
+          fi
+
+      - name: Generate stickman video and upload
+        env:
+          AUTO_UPLOAD: ${{ github.event.inputs.auto_upload || 'true' }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python main.py --once
+
+      - name: Save state (used topics + upload history)
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/ 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "No state changes to save"
+          else
+            git commit -m "chore: update channel state [skip ci]"
+            git pull --rebase --autostash || true
+            git push || echo "::warning::Could not push state changes"
+          fi
+
+      - name: Keep the video for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-output
+          path: output/*.mp4
+          retention-days: 3
+          if-no-files-found: ignore
