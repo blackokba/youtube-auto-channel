@@ -88,12 +88,13 @@ def quantize(seconds):
 
 # ------------------------------------------------------------------ canvas
 class Cv:
-    def __init__(self, theme="light", scale=1.0):
+    def __init__(self, theme="light", scale=1.0, lw=None, lh=None, ssf=None):
         self.theme = THEMES.get(theme, THEMES["light"])
         self.bg, self.ink = self.theme["bg"], self.theme["ink"]
-        self.S = scale * SSF
-        self.size = (int(LW * self.S), int(LH * self.S))
-        self.out = (int(LW * scale), int(LH * scale))
+        self.lw, self.lh = lw or LW, lh or LH          # الأبعاد المنطقية (عمودي افتراضيًا)
+        self.S = scale * (ssf or SSF)
+        self.size = (int(self.lw * self.S), int(self.lh * self.S))
+        self.out = (int(self.lw * scale), int(self.lh * scale))
         self.im = Image.new("RGB", self.size, self.bg)
         self.d = ImageDraw.Draw(self.im)
 
@@ -108,7 +109,7 @@ class Cv:
         for i in range(steps):
             k = i / max(1, steps - 1)
             col = tuple(int(c0[j] + (c1[j] - c0[j]) * k) for j in range(3))
-            self.rect((0, y0 + (y1 - y0) * i / steps, LW, y0 + (y1 - y0) * (i + 1) / steps + 1), col)
+            self.rect((0, y0 + (y1 - y0) * i / steps, self.lw, y0 + (y1 - y0) * (i + 1) / steps + 1), col)
 
     def circle(self, c, r, fill=None, outline=None, w=0):
         s = self.S
@@ -564,7 +565,7 @@ def draw_bubble(cv, text, cx, head_top, kind, t):
     wmax = max(cv.width(l, size) for l in lines)
     pop = 0.85 + 0.15 * ease(t / 0.3)
     w, h = (wmax + 56) * pop, (len(lines) * size * 1.25 + 34) * pop
-    x0 = min(max(cx - w / 2, 28), LW - 28 - w)
+    x0 = min(max(cx - w / 2, 28), cv.lw - 28 - w)
     y1 = head_top - 46
     y0 = y1 - h
     panel = cv.theme["panel"]

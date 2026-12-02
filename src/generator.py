@@ -17,6 +17,10 @@ from src.groq_integration import generate_story_with_groq, generate_stickman_wit
 from src.gemini_integration import generate_story_with_gemini, generate_stickman_with_gemini
 from src.openai_integration import generate_story_with_openai, generate_stickman_with_openai
 from src.stickman_bank import pick_story
+from src import stickman_wide
+from src.images import attach_images
+from src.long_script import bank_compilation, write_long_script
+from src.voice import synthesize_scenes
 from src.local_fact_bank import pick_three_facts
 from src.pexels_integration import fetch_background_image
 from src.tts_engine import generate_audio
@@ -51,6 +55,40 @@ def _get_script(topic, format_type):
     }
 
 
+LONG_OUTRO = {
+    "narration": "That is all for today. If you learned something new, subscribe, and see you in the next video.",
+    "chars": [{"pose": "wave"}],
+    "title": "THANKS FOR|WATCHING!",
+    "icons": ["heart"],
+    "theme": "outdoor",
+}
+
+
+def _fmt_time(sec):
+    sec = int(sec)
+    h, rem = divmod(sec, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def _with_chapters(script, scenes, durations):
+    """يضيف فصولًا (Chapters) للوصف: أول فصل 0:00 وكل فصل ≥ 10 ثوانٍ، وهو شرط يوتيوب."""
+    chapters, t, last = [], 0.0, -99
+    for sc, d in zip(scenes, durations):
+        if sc.get("section_start"):
+            name = script["sections"][sc["section"]]["heading"].strip().title()
+            if not chapters or t - last >= 10:
+                chapters.append((t if chapters else 0.0, name))
+                last = t
+        t += d
+    desc = script.get("description", "").strip()
+    if len(chapters) >= 3:
+        desc += "\n\nChapters:\n" + "\n".join(f"{_fmt_time(c[0])} {c[1]}" for c in chapters)
+    if "#" not in desc:
+        desc += "\n\n#explained #facts #stickman"
+    return desc[:4900]
+
+
 OUTRO_SCENE = {
     "narration": "Follow for more fun facts.",
     "chars": [{"pose": "wave"}],
@@ -69,8 +107,39 @@ def _get_stickman_script(topic, format_type, force_bank=False):
             if script:
                 Logger.success(f"Stickman script generated via {name}")
                 return script
-        Logger.warning("All AI providers failed - using a built-in story")
+        Logger.warning("All AI providers failed - trying a built-in story that was not used before")
+        used = _load_used_stories()
+        story = pick_story(topic, avoid=used)
+        if story is None:
+            Logger.error("All built-in stories were already published - skipping instead of repeating a video")
+            return None
+        _save_used_story(story["title"])
+        return story
     return pick_story(topic)
+
+
+def _used_stories_path():
+    return os.path.join(Config.DATA_DIR if hasattr(Config, "DATA_DIR") else "data", "used_stories.json")
+
+
+def _load_used_stories():
+    import json
+    try:
+        with open(_used_stories_path(), "r", encoding="utf-8") as f:
+            return list(json.load(f))
+    except Exception:
+        return []
+
+
+def _save_used_story(title):
+    import json
+    path = _used_stories_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    used = _load_used_stories()
+    if title not in used:
+        used.append(title)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(used, f, ensure_ascii=False, indent=2)
 
 
 class VideoGenerator:
@@ -84,15 +153,93 @@ class VideoGenerator:
         """
         if Config.VIDEO_STYLE == "terminal":
             return self._generate_terminal(topic, language, format_type or "quiz")
+        if Config.VIDEO_STYLE == "stickman_long":
+            return self._generate_long(topic, format_type or "deep_dive", force_bank)
         return self._generate_stickman(topic, format_type or "explainer", force_bank)
 
-    # ------------------------------------------------------------ stickman
+    # ------------------------------------------------------------ فيديو طويل 16:9
+    def _generate_long(self, topic, format_type, force_bank=False):
+        t_start = time.time()
+        Logger.info("=" * 60)
+        Logger.info(f"🎬 Generating LONG stickman video: {topic} [{format_type}]")
+        Logger.info("=" * 60)
+
+        script = bank_compilation() if force_bank else write_long_script(topic, format_type)
+        if not script:
+            Logger.error("Long script generation failed - not publishing a low-quality fallback")
+            return None
+
+        ts = int(time.time())
+        work = os.path.join(Config.OUTPUT_DIR, f"work_{ts}")
+        os.makedirs(work, exist_ok=True)
+        scenes = list(script["scenes"]) + [dict(LONG_OUTRO)]
+        fps = Config.WIDE_FPS
+
+        try:
+            n_img = attach_images(script, os.path.join(work, "img"))
+            thumb_bg = next((s.get("bg_image_path") for s in scenes if s.get("bg_image_path")), None)
+
+            files, raw, provider = synthesize_scenes([s["narration"] for s in scenes], os.path.join(work, "voice"))
+            if not files:
+                return None
+            durations = [stickman_wide.quantize(max(Config.MIN_SCENE_SECONDS, d + LEAD_SECONDS + Config.SCENE_PAD_SECONDS), fps)
+                         for d in raw]
+            total = sum(durations)
+            Logger.info(f"Total video length: {total / 60:.1f} min across {len(scenes)} scenes "
+                        f"(voice: {provider}, images: {n_img})")
+
+            voice = os.path.join(work, "voice_track.wav")
+            build_voice_track(files, durations, voice)
+            final_audio = voice
+            music = pick_music(Config.MUSIC_DIR)
+            if music:
+                Logger.info(f"Mixing background music: {os.path.basename(music)}")
+                final_audio = mix_music(voice, music, os.path.join(work, "mix.wav"), total, Config.MUSIC_VOLUME)
+
+            video_path = os.path.join(Config.OUTPUT_DIR, f"video_{ts}.mp4")
+            Logger.info(f"Rendering {Config.WIDE_WIDTH}px @ {fps}fps ...")
+            step = max(1, len(scenes) // 10)
+            frames = stickman_wide.render_wide(
+                scenes, durations, video_path, final_audio, width=Config.WIDE_WIDTH, fps=fps,
+                default_theme=script.get("theme", "light"), workers=Config.RENDER_WORKERS or None,
+                progress=lambda k, n: Logger.info(f"Rendered scenes {k}/{n}") if k % step == 0 or k == n else None)
+            Logger.info(f"Rendered {frames} frames in {(time.time() - t_start) / 60:.1f} min total")
+
+            thumb = os.path.join(Config.OUTPUT_DIR, f"thumb_{ts}.jpg")
+            try:
+                stickman_wide.make_thumbnail(script["title"], thumb,
+                                             theme=scenes[1].get("theme") or "outdoor", bg_image_path=thumb_bg)
+            except Exception as e:
+                Logger.warning(f"Thumbnail failed: {e}")
+                thumb = None
+        except Exception as e:
+            Logger.error(f"Long video generation failed: {e}")
+            return None
+        finally:
+            import shutil
+            shutil.rmtree(work, ignore_errors=True)
+
+        if not os.path.exists(video_path):
+            return None
+        Logger.success(f"Final video saved: {os.path.getsize(video_path) / (1024 * 1024):.1f} MB")
+        return {
+            "video_path": video_path,
+            "title": script["title"][:100],
+            "description": _with_chapters(script, scenes, durations),
+            "tags": script["tags"],
+            "thumbnail_path": thumb,
+            "is_short": False,
+        }
+
+    # ------------------------------------------------------------ stickman (قصير 9:16)
     def _generate_stickman(self, topic, format_type, force_bank=False):
         Logger.info("=" * 60)
         Logger.info(f"🎬 Generating stickman short: {topic} [{format_type}]")
         Logger.info("=" * 60)
 
         script = _get_stickman_script(topic, format_type, force_bank)
+        if not script:
+            return None
         scenes = list(script["scenes"]) + [dict(OUTRO_SCENE)]
         ts = int(time.time())
         temp_files = []

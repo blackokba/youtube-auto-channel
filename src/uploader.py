@@ -45,14 +45,14 @@ class YouTubeUploader:
         return self._service
 
     def upload_video(self, video_path, title, description="", tags=None,
-                      category_id="24", privacy=None):
+                      category_id="24", privacy=None, is_short=True, thumbnail_path=None):
         """
         كيرجّع video_id عند النجاح، أو None عند فشل كل المحاولات.
         """
         tags = tags or ["shorts"]
         privacy = privacy or Config.UPLOAD_PRIVACY
 
-        if "#shorts" not in title.lower() and "shorts" not in [t.lower() for t in tags]:
+        if is_short and "#shorts" not in title.lower() and "shorts" not in [t.lower() for t in tags]:
             title = f"🚨 #shorts {title}"
 
         body = {
@@ -89,6 +89,8 @@ class YouTubeUploader:
                     status, response = request.next_chunk()
 
                 video_id = response.get("id")
+                if video_id and thumbnail_path and os.path.exists(thumbnail_path):
+                    self._set_thumbnail(service, video_id, thumbnail_path)
                 return video_id
 
             except HttpError as e:
@@ -108,3 +110,14 @@ class YouTubeUploader:
 
         Logger.error("All upload attempts failed")
         return None
+
+    @staticmethod
+    def _set_thumbnail(service, video_id, thumbnail_path):
+        """يرفع الصورة المصغرة (تحتاج قناة موثّقة). فشلها لا يلغي الرفع."""
+        try:
+            service.thumbnails().set(
+                videoId=video_id, media_body=MediaFileUpload(thumbnail_path, mimetype="image/jpeg")
+            ).execute()
+            Logger.success("Custom thumbnail uploaded")
+        except Exception as e:
+            Logger.warning(f"Thumbnail upload skipped (channel may need verification): {e}")

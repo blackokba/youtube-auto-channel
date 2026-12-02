@@ -82,7 +82,7 @@ def generate_stickman_with_openai(topic, format_type="explainer"):
         if script:
             Logger.info("Stickman script generated via OpenAI (fallback provider)")
         else:
-            Logger.warning("OpenAI stickman script failed validation")
+            Logger.warning("OpenAI stickman script failed validation; raw start: " + str(raw)[:300].replace("\n", " "))
         return script
     except Exception as e:
         Logger.warning(f"OpenAI stickman call failed: {e}")

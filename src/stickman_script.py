@@ -4,6 +4,8 @@ stickman_script.py - الـ prompt المشترك لمزودي الذكاء ال
 """
 import json
 
+from src.logger import Logger
+
 from src.stickman_engine import (ACCESSORIES, CAMERAS, ICON_NAMES, MOUTHS, POSE_NAMES,
                                  PROP_NAMES, THEME_NAMES)
 
@@ -102,71 +104,87 @@ def _clean(value, limit):
     return " ".join(str(value or "").split())[:limit]
 
 
+def normalize_scene(sc):
+    """ينظّف وصف مشهد واحد. يرجّع dict صالحًا أو None لو النص غير صالح."""
+    if not isinstance(sc, dict):
+        return None
+    narration = _clean(sc.get("narration"), 280)
+    if not (4 <= len(narration.split()) <= 60):
+        return None
+
+    chars_in = sc.get("chars")
+    if not isinstance(chars_in, list) or not chars_in:
+        chars_in = [{"pose": sc.get("pose", "talk")}]
+    chars = []
+    for c in chars_in[:2]:
+        if isinstance(c, str):
+            c = {"pose": c}
+        if not isinstance(c, dict):
+            c = {}
+        ch = {"pose": c.get("pose") if c.get("pose") in POSE_NAMES else "talk"}
+        if c.get("accessory") in ACCESSORIES:
+            ch["accessory"] = c["accessory"]
+        if c.get("mouth") in MOUTHS:
+            ch["mouth"] = c["mouth"]
+        chars.append(ch)
+
+    out = {"narration": narration, "chars": chars}
+    props = [p for p in (sc.get("props") or []) if p in PROP_NAMES][:2]
+    if props:
+        out["props"] = props
+    if sc.get("camera") in CAMERAS:
+        out["camera"] = sc["camera"]
+    board = _clean(sc.get("board"), 44)
+    icons = [i for i in (sc.get("icons") or []) if i in ICON_NAMES][:3]
+    bubble = _clean(sc.get("bubble"), 36)
+    title = _clean(sc.get("title"), 44)
+    if board and sc.get("theme") == "classroom":
+        out["board"] = board
+        bubble = ""
+        icons = []
+    if bubble and not title:
+        out["bubble"] = bubble
+        out["bubble_kind"] = "think" if sc.get("bubble_kind") == "think" else "say"
+        try:
+            out["bubble_who"] = max(0, min(int(sc.get("bubble_who", 0)), len(chars) - 1))
+        except (TypeError, ValueError):
+            out["bubble_who"] = 0
+        icons = icons[:2]
+    if icons:
+        out["icons"] = icons
+    if title:
+        out["title"] = title
+    if sc.get("theme") in THEME_NAMES:
+        out["theme"] = sc["theme"]
+    visual = _clean(sc.get("visual"), 200)       # وصف رسمة كاملة الشاشة (للنسخة الطويلة)
+    if visual:
+        out["visual"] = visual
+    return out
+
+
 def normalize_script(data):
     """
-    يتحقق من المخرج وينظّفه (يستبدل القيم غير المعروفة بقيم آمنة).
-    يرجّع dict جاهز للمحرك، أو None لو الهيكل غير صالح.
+    يتحقق من المخرج وينظّفه (يستبدل القيم غير المعروفة بقيم آمنة، ويتجاوز المشاهد المعيبة).
+    يرجّع dict جاهز للمحرك، أو None لو الهيكل غير صالح (مع تسجيل السبب).
     """
     if not isinstance(data, dict):
+        Logger.warning("Stickman script rejected: response is not a JSON object")
         return None
     scenes_in = data.get("scenes")
-    if not isinstance(scenes_in, list) or not (4 <= len(scenes_in) <= 10):
+    if not isinstance(scenes_in, list):
+        Logger.warning("Stickman script rejected: no 'scenes' list")
         return None
 
     theme = data.get("theme") if data.get("theme") in THEME_NAMES else "light"
     scenes = []
-    for sc in scenes_in:
-        if not isinstance(sc, dict):
-            return None
-        narration = _clean(sc.get("narration"), 280)
-        if not (4 <= len(narration.split()) <= 45):
-            return None
-
-        chars_in = sc.get("chars")
-        if not isinstance(chars_in, list) or not chars_in:
-            chars_in = [{"pose": sc.get("pose", "talk")}]
-        chars = []
-        for c in chars_in[:2]:
-            if isinstance(c, str):
-                c = {"pose": c}
-            if not isinstance(c, dict):
-                c = {}
-            ch = {"pose": c.get("pose") if c.get("pose") in POSE_NAMES else "talk"}
-            if c.get("accessory") in ACCESSORIES:
-                ch["accessory"] = c["accessory"]
-            if c.get("mouth") in MOUTHS:
-                ch["mouth"] = c["mouth"]
-            chars.append(ch)
-
-        out = {"narration": narration, "chars": chars}
-        props = [p for p in (sc.get("props") or []) if p in PROP_NAMES][:2]
-        if props:
-            out["props"] = props
-        if sc.get("camera") in CAMERAS:
-            out["camera"] = sc["camera"]
-        board = _clean(sc.get("board"), 44)
-        icons = [i for i in (sc.get("icons") or []) if i in ICON_NAMES][:3]
-        bubble = _clean(sc.get("bubble"), 36)
-        title = _clean(sc.get("title"), 44)
-        if board and sc.get("theme") == "classroom":
-            out["board"] = board
-            bubble = ""                   # السبورة والفقاعة تتداخلان
-            icons = []
-        if bubble and not title:          # العنوان الكبير والفقاعة يتداخلان، نكتفي بالعنوان
-            out["bubble"] = bubble
-            out["bubble_kind"] = "think" if sc.get("bubble_kind") == "think" else "say"
-            try:
-                out["bubble_who"] = max(0, min(int(sc.get("bubble_who", 0)), len(chars) - 1))
-            except (TypeError, ValueError):
-                out["bubble_who"] = 0
-            icons = icons[:2]
-        if icons:
-            out["icons"] = icons
-        if title:
-            out["title"] = title
-        if sc.get("theme") in THEME_NAMES:
-            out["theme"] = sc["theme"]
-        scenes.append(out)
+    for sc in scenes_in[:14]:
+        out = normalize_scene(sc)
+        if out is not None:
+            scenes.append(out)
+    scenes = scenes[:12]
+    if len(scenes) < 4:
+        Logger.warning(f"Stickman script rejected: only {len(scenes)} valid scenes out of {len(scenes_in)}")
+        return None
 
     title = _clean(data.get("title"), 95) or "Amazing facts you didn't know"
     description = str(data.get("description") or "").strip()[:900]

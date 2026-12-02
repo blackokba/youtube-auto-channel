@@ -41,6 +41,27 @@ class Config:
     # صيغ أسلوب Stickman: explainer (سؤال فضول)، myth (خرافة مقابل حقيقة)، story (حوار بشخصيتين)
     STICKMAN_FORMATS = ["explainer", "myth", "story"]
 
+    # ==================== الفيديو الطويل (16:9) ====================
+    # VIDEO_STYLE=stickman_long -> فيديو أفقي ~15 دقيقة
+    STICKMAN_LONG_FORMATS = ["deep_dive", "myths", "story"]
+    LONG_TARGET_MINUTES = float(os.environ.get("LONG_TARGET_MINUTES", "15"))
+    WIDE_WIDTH = int(os.environ.get("WIDE_WIDTH", "1280"))        # 1280 (سريع) أو 1920
+    WIDE_FPS = int(os.environ.get("WIDE_FPS", "15"))
+    RENDER_WORKERS = int(os.environ.get("RENDER_WORKERS", "0"))   # 0 = تلقائي (عدد الأنوية)
+
+    # صور الذكاء الاصطناعي (Cloudflare Workers AI - حصة مجانية يومية مشتركة)
+    CLOUDFLARE_ACCOUNT_ID = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+    CLOUDFLARE_API_TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN", "")
+    CF_IMAGE_MODEL = os.environ.get("CF_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell")
+    CF_IMAGE_STEPS = int(os.environ.get("CF_IMAGE_STEPS", "4"))
+    MAX_IMAGES = int(os.environ.get("MAX_IMAGES", "30"))          # حد أقصى لصور كل فيديو (لحماية الحصة المجانية)
+
+    # الصوت: auto = Gemini TTS ثم Piper عند الفشل | gemini | piper
+    TTS_PROVIDER = os.environ.get("TTS_PROVIDER", "auto").lower()
+    GEMINI_TTS_MODEL = os.environ.get("GEMINI_TTS_MODEL", "gemini-3.1-flash-tts-preview")
+    GEMINI_TTS_VOICE = os.environ.get("GEMINI_TTS_VOICE", "Kore")
+    GEMINI_TTS_PAUSE = float(os.environ.get("GEMINI_TTS_PAUSE", "6"))   # ثواني بين الطلبات (حد الطلبات/دقيقة)
+
     # ==================== إعدادات Stickman ====================
     STICKMAN_WIDTH = int(os.environ.get("STICKMAN_WIDTH", "720"))   # 720 (سريع) أو 1080 (أبطأ)
     SCENE_PAD_SECONDS = 0.45         # صمت قصير بعد نهاية كلام كل مشهد
@@ -69,6 +90,8 @@ class Config:
 
     @classmethod
     def formats(cls):
+        if cls.VIDEO_STYLE == "stickman_long":
+            return cls.STICKMAN_LONG_FORMATS
         return cls.STICKMAN_FORMATS if cls.VIDEO_STYLE == "stickman" else cls.VIDEO_FORMATS
 
     @classmethod
@@ -93,7 +116,11 @@ class Config:
         print(f"VIDEO_STYLE:           {cls.VIDEO_STYLE}")
         print(f"VIDEO_FORMATS:         {cls.formats()}")
         print(f"AUTO_UPLOAD:           {cls.AUTO_UPLOAD}")
-        if cls.VIDEO_STYLE == "stickman":
+        if cls.VIDEO_STYLE == "stickman_long":
+            print(f"LONG_TARGET_MINUTES:   {cls.LONG_TARGET_MINUTES}  ({cls.WIDE_WIDTH}px @ {cls.WIDE_FPS}fps)")
+            print(f"CLOUDFLARE:            {'✅ set' if cls.CLOUDFLARE_API_TOKEN and cls.CLOUDFLARE_ACCOUNT_ID else '➖ not set (drawn backgrounds only)'}")
+            print(f"TTS_PROVIDER:          {cls.TTS_PROVIDER}")
+        elif cls.VIDEO_STYLE == "stickman":
             print(f"STICKMAN_WIDTH:        {cls.STICKMAN_WIDTH}px")
         else:
             print(f"VIDEO_DURATION:        {cls.VIDEO_DURATION_SECONDS}s")

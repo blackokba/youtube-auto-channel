@@ -87,7 +87,7 @@ def generate_stickman_with_groq(topic, format_type="explainer"):
         raw = resp.json()["choices"][0]["message"]["content"]
         script = stickman_script.normalize_script(stickman_script.parse_json(raw))
         if not script:
-            Logger.warning("Groq stickman script failed validation")
+            Logger.warning("Groq stickman script failed validation; raw start: " + str(raw)[:300].replace("\n", " "))
         return script
     except Exception as e:
         Logger.warning(f"Groq stickman call failed: {e}")
@@ -105,7 +105,14 @@ def suggest_ai_topic(language, exclude_topics=None):
     exclude_topics = exclude_topics or []
     exclude_str = "; ".join(exclude_topics[-15:]) if exclude_topics else "none"
 
-    if Config.VIDEO_STYLE == "stickman":
+    if Config.VIDEO_STYLE == "stickman_long":
+        topic_system = (
+            "You suggest ONE broad, fascinating, real topic (under 12 words) that can fill a 15-minute "
+            "animated explainer video, about science, the human body, psychology, history, space, animals "
+            "or technology, with well-established facts. Example: How your brain makes memories. "
+            "Output ONLY the topic, nothing else, no quotes."
+        )
+    elif Config.VIDEO_STYLE == "stickman":
         topic_system = (
             "You suggest ONE short, catchy, real curiosity question (under 12 words) "
             "about everyday science, the human body, psychology, animals, space or "

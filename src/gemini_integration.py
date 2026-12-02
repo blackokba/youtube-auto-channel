@@ -86,7 +86,7 @@ def generate_stickman_with_gemini(topic, format_type="explainer"):
         if script:
             Logger.info("Stickman script generated via Gemini (fallback provider)")
         else:
-            Logger.warning("Gemini stickman script failed validation")
+            Logger.warning("Gemini stickman script failed validation; raw start: " + str(raw)[:300].replace("\n", " "))
         return script
     except Exception as e:
         Logger.warning(f"Gemini stickman call failed: {e}")

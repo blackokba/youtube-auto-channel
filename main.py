@@ -75,7 +75,8 @@ def record_upload(video_id, title, topic, language, format_type):
         "topic": topic,
         "language": language,
         "format": format_type,
-        "url": f"https://youtube.com/shorts/{video_id}",
+        "url": (f"https://youtube.com/watch?v={video_id}" if Config.VIDEO_STYLE == "stickman_long"
+                else f"https://youtube.com/shorts/{video_id}"),
         "uploaded_at": datetime.now().isoformat(),
     })
 
@@ -112,15 +113,19 @@ def generate_and_upload_video(topic=None, language=None, format_type=None, force
             from src.uploader import YouTubeUploader
             Logger.info("Uploading to YouTube...")
             uploader = YouTubeUploader()
+            is_short = video_data.get("is_short", True)
             video_id = uploader.upload_video(
                 video_path=video_data["video_path"],
                 title=video_data.get("title", topic),
                 description=video_data.get("description", ""),
                 tags=video_data.get("tags"),
+                category_id="24" if is_short else "27",
+                is_short=is_short,
+                thumbnail_path=video_data.get("thumbnail_path"),
             )
 
             if video_id:
-                url = f"https://youtube.com/shorts/{video_id}"
+                url = f"https://youtube.com/{'shorts/' if is_short else 'watch?v='}{video_id}"
                 Logger.success(f"Video uploaded successfully! {url}")
                 record_upload(video_id, video_data.get("title", topic), topic, language, format_type)
                 send_discord_notification(f"New video uploaded: {url}")
@@ -225,7 +230,7 @@ def show_stats():
 
 def print_usage():
     print("Usage: python main.py [--once] [--topic 'topic name' [--lang en] [--format explainer]] "
-          "[--demo] [--no-upload] [--style stickman|terminal] "
+          "[--demo] [--demo-long] [--no-upload] [--style stickman|stickman_long|terminal] "
           "[--schedule] [--config] [--test] [--stats] [--list-topics]\n"
           "  --demo       فيديو تجريبي من قصة جاهزة بلا إنترنت ولا رفع\n"
           "  --no-upload  يولّد الفيديو فقط بدون رفعه إلى يوتيوب")
@@ -248,6 +253,15 @@ if __name__ == "__main__":
         if idx + 1 < len(args):
             Config.VIDEO_STYLE = args[idx + 1].strip().lower()
         args = args[:idx] + args[idx + 2:]
+
+    if args and args[0] == "--demo-long":
+        Config.AUTO_UPLOAD = False
+        Config.ALLOW_SILENT_TTS = True
+        Config.VIDEO_STYLE = "stickman_long"
+        Config.TTS_PROVIDER = "piper"
+        topic = " ".join(args[1:]) or "demo"
+        success = generate_and_upload_video(topic, "en", "deep_dive", force_bank=True)
+        sys.exit(0 if success else 1)
 
     if args and args[0] == "--demo":
         Config.AUTO_UPLOAD = False

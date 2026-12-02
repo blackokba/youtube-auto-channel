@@ -2,34 +2,51 @@
 
 بوت مجاني بالكامل يصنع فيديوهات **Shorts متحركة بشخصيات ستيك مان** (قصة بمشاهد، صوت، تعليق نصي متزامن، ألوان وأيقونات) ويرفعها إلى يوتيوب تلقائيًا عبر GitHub Actions.
 
-## كيف يعمل
+## الأنماط
+
+| `VIDEO_STYLE` | الناتج |
+|---|---|
+| `stickman_long` | فيديو **أفقي 16:9 طويل (~15 دقيقة)** مرة يوميًا من `daily.yml` |
+| `stickman` | Shorts عمودي 9:16 (~45 ثانية) — مرتان يوميًا من `daily.yml` |
+| `terminal` | الأسلوب القديم |
+
+## كيف يعمل الفيديو الطويل (كله بأدوات مجانية)
 
 ```
-موضوع  ──►  Groq (أو Gemini / OpenAI)  ──►  سكريبت مشاهد JSON
-                                              │  (فشل الكل؟ ► قصة جاهزة من src/stickman_bank.py)
-                                              ▼
-              Piper TTS (أو gTTS) لكل مشهد  ──►  مدة كل مشهد = مدة صوته
-                                              ▼
-              src/stickman_engine.py (Pillow)  ──►  FFmpeg  ──►  MP4 عمودي
-                                              ▼
-                              رفع إلى يوتيوب + إشعار Discord (اختياري)
+موضوع ─► مخطط (Groq ► Gemini ► OpenAI) ─► كل قسم يُكتب بطلب مستقل (10–16 مشهدًا)
+                                          │   مع ملخص آخر مشهد لتفادي التكرار
+          ┌───────────────────────────────┤
+          ▼                               ▼
+  صور Cloudflare (FLUX)            صوت: Gemini TTS لكل مشهد
+  خلفية لكل قسم + لقطات            (فشل/نفاد حصة؟ ► كل الفيديو بـ Piper: صوت واحد)
+          └───────────────┬───────────────┘
+                          ▼
+   محرك ستيك مان الأفقي (Pillow) ─ تصيير متوازٍ على كل الأنوية ─► FFmpeg
+                          ▼
+   MP4 + فصول (Chapters) في الوصف + صورة مصغرة ─► رفع إلى يوتيوب
 ```
 
-- الفيديو الواحد: 6–8 مشاهد + مشهد ختامي ≈ 35–50 ثانية.
-- لا يحتاج أي خدمة مدفوعة: Groq وPiper وPillow وFFmpeg كلها مجانية.
+- **الصور:** حصة Cloudflare المجانية `10,000 Neurons` يوميًا مشتركة، وليست عدد صور ثابتًا. لذلك `MAX_IMAGES=30` (خلفية لكل قسم + لقطات كاملة الشاشة). عند نفاد الحصة أو فشل الصور يكمل الفيديو بالخلفيات المرسومة بالكود دون توقف.
+- **الصوت:** Gemini TTS مجاني بحدود تراها في `aistudio.google.com/rate-limit`. الفيديو الطويل ~140 طلبًا، لذا `GEMINI_TTS_PAUSE=6` ثوانٍ بين الطلبات. لو تجاوزت حصتك اليومية ينتقل تلقائيًا إلى Piper.
+- **السكريبت الطويل:** كتابة على مراحل مع قواعد دقة صارمة، لكن الذكاء الاصطناعي قد يخطئ. **راجع الفيديو قبل تفعيل الرفع التلقائي** (شغّل `daily.yml` يدويًا مع `auto_upload=false`).
+- **إن فشل السكريبت** (كل المزودين) لا يُنشر فيديو بديل رديء؛ يتوقف التشغيل ويظهر الخطأ في السجل.
+
+## الموارد على GitHub Actions
+
+| | التقدير |
+|---|---|
+| تصيير 15 دقيقة (1280×720، 15 إطارًا/ث) | ~0.14 ث/إطار لكل نواة ⇒ ~32 دقيقة نواة واحدة، ~16 دقيقة على نواتين |
+| توليد صوت Gemini (140 طلبًا) | ~20 دقيقة (مع الفاصل 6 ث) أو دقائق قليلة مع Piper |
+| المجموع | قد يصل ~45–60 دقيقة يوميًا |
+
+المستودع **الخاص** له حصة دقائق شهرية محدودة (راجع Settings ← Billing)، وقد تقترب منها بهذا الاستهلاك. الخيارات: مستودع عام (بلا حد للدقائق؛ الأسرار تبقى مخفية لكن الكود وملفات `data/` تصبح ظاهرة)، أو `TTS_PROVIDER=piper` لتوفير دقائق الصوت، أو `LONG_TARGET_MINUTES` أقل.
 
 ## التشغيل على GitHub Actions
 
-1. ارفع المشروع إلى مستودع GitHub.
-2. **Settings → Secrets and variables → Actions** وأضف:
-   `GROQ_API_KEY` ، `YOUTUBE_CLIENT_ID` ، `YOUTUBE_CLIENT_SECRET` ، `YOUTUBE_REFRESH_TOKEN`
-   (اختياري: `GEMINI_API_KEY` ، `OPENAI_API_KEY` ، `DISCORD_WEBHOOK_URL`).
-3. **Settings → Actions → General → Workflow permissions** اختر **Read and write permissions**
-   (ضروري لحفظ `data/used_topics.json` كي لا تتكرر المواضيع).
-4. **Actions → Daily Stickman YouTube Upload → Run workflow**.
-   اختر `auto_upload = false` في أول مرة: يُولّد الفيديو دون رفع، وتنزّله من **Artifacts** لتراجعه.
-
-الجدولة الافتراضية `0 */6 * * *` (كل 6 ساعات). GitHub قد يؤخر أو يتخطى بعض التشغيلات المجدولة وقت الازدحام.
+1. أسرار المستودع (Settings ← Secrets and variables ← Actions): `GROQ_API_KEY` ، `GEMINI_API_KEY` (أو `GIMINI_API`) ، `CLOUDFLARE_ACCOUNT_ID` ، `CLOUDFLARE_API_TOKEN` ، `YOUTUBE_CLIENT_ID` ، `YOUTUBE_CLIENT_SECRET` ، `YOUTUBE_REFRESH_TOKEN` (اختياري: `OPENAI_API_KEY` أو `OPEN_IA_S` ، `DISCORD_WEBHOOK_URL`).
+2. Settings ← Actions ← General ← Workflow permissions: **Read and write permissions** (لحفظ `data/`).
+3. Actions ← **Daily Long Stickman Video** ← Run workflow: اجعل `auto_upload=false` و`minutes=3` أول مرة لتجربة سريعة، ونزّل الفيديو من **Artifacts**.
+4. إن أعجبك، شغّله بـ 15 دقيقة، ثم فعّل الرفع التلقائي. الجدولة (UTC): Short صباحًا `17 7`، فيديو طويل `43 12`، Short ليلًا `29 20`. عدّل أسطر `cron` في `daily.yml` لتغيير الأوقات.
 
 ## التشغيل المحلي
 
@@ -37,10 +54,12 @@
 pip install -r requirements.txt        # وثبّت ffmpeg على جهازك
 cp .env.example .env                   # عدّل المفاتيح
 
-python main.py --demo                  # فيديو تجريبي بلا إنترنت ولا رفع (صوت صامت إن لم يوجد Piper)
+python main.py --demo                  # Short تجريبي بلا إنترنت ولا رفع (صوت صامت إن لم يوجد Piper)
+python main.py --demo-long             # فيديو طويل تجريبي (~4 دقائق) من القصص الجاهزة، بلا إنترنت
 python main.py --no-upload             # يولّد فيديو حقيقيًا بالذكاء الاصطناعي دون رفع
 python main.py --topic "Why do we yawn?" --format myth --no-upload
 python main.py --once                  # توليد + رفع
+python main.py --style stickman_long --no-upload   # فيديو طويل حقيقي دون رفع
 python main.py --style terminal        # الأسلوب القديم (Terminal)
 python main.py --config / --test / --stats / --list-topics
 ```
@@ -75,6 +94,7 @@ python main.py --config / --test / --stats / --list-topics
 ```bash
 python tests/test_engine.py /tmp       # يرسم كل الوضعيات والأيقونات (صور للمراجعة)
 python tests/test_script.py            # التحقق من السكريبت والبنك والصوت
+python tests/test_long.py              # الفيديو الطويل بردود وهمية (LLM وCloudflare وGemini TTS)
 ```
 
 ## ملاحظات مهمة

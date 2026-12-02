@@ -137,10 +137,16 @@ def _build():
 STORIES = _build()
 
 
-def pick_story(topic=None):
-    """يختار قصة تناسب الموضوع بالكلمات المفتاحية، وإلا قصة عشوائية. يرجّع نسخة مستقلة."""
+def pick_story(topic=None, avoid=()):
+    """
+    يختار قصة تناسب الموضوع بالكلمات المفتاحية، وإلا عشوائية، مع تجنّب العناوين في avoid.
+    يرجّع نسخة مستقلة، أو None لو استُعملت كل القصص (لا نكرر فيديو على القناة).
+    """
+    pool_all = [s for s in STORIES if s["title"] not in set(avoid)]
+    if not pool_all:
+        return None
     topic_l = (topic or "").lower()
-    scored = [(sum(1 for k in s["keywords"] if k in topic_l), s) for s in STORIES]
+    scored = [(sum(1 for k in s["keywords"] if k in topic_l), s) for s in pool_all]
     best = max(score for score, _ in scored)
     pool = [s for score, s in scored if score == best]
     story = copy.deepcopy(random.choice(pool))
