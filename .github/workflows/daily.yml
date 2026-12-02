@@ -1,31 +1,54 @@
-name: Daily Stickman YouTube Upload (100% Free)
+name: Daily Channel (1 long video + 2 Shorts)
 
 on:
   schedule:
-    - cron: '0 */6 * * *'
+    # بتوقيت UTC (الجزائر = UTC+1). دقائق غير مستديرة لتقليل تأخير/تخطي GitHub
+    - cron: '17 7 * * *'     # Short الصباح   ≈ 08:17 بتوقيت الجزائر
+    - cron: '43 12 * * *'    # فيديو 15 دقيقة ≈ 13:43 بتوقيت الجزائر
+    - cron: '29 20 * * *'    # Short الليل    ≈ 21:29 بتوقيت الجزائر
   workflow_dispatch:
     inputs:
+      kind:
+        description: 'نوع الفيديو'
+        type: choice
+        options: ['short', 'long']
+        default: 'short'
       auto_upload:
-        description: 'ارفع الفيديو إلى يوتيوب؟ (false = يولّد الفيديو فقط لتراجعه من Artifacts)'
+        description: 'ارفع إلى يوتيوب؟ (false = يولّد الفيديو فقط لتراجعه من Artifacts)'
         type: choice
         options: ['true', 'false']
         default: 'true'
+      minutes:
+        description: 'مدة الفيديو الطويل بالدقائق (للتجربة اجعلها 3)'
+        default: '15'
 
-# مطلوب لحفظ ملفات data/ (المواضيع المستعملة وسجل الرفع) داخل المستودع
 permissions:
-  contents: write
+  contents: write                # لحفظ data/ (المواضيع المستعملة وسجل الرفع)
 
-# تشغيل واحد فقط في كل مرة حتى لا يتعارض الحفظ
 concurrency:
   group: youtube-auto-channel
   cancel-in-progress: false
 
 jobs:
-  generate-and-upload:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 150
 
     steps:
+      - name: Decide video type
+        id: kind
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            K="${{ github.event.inputs.kind }}"
+          else
+            case "${{ github.event.schedule }}" in
+              "43 12 * * *") K=long ;;
+              *) K=short ;;
+            esac
+          fi
+          echo "kind=$K" >> "$GITHUB_OUTPUT"
+          echo "Video type: $K"
+
       - name: Checkout repo
         uses: actions/checkout@v4
 
@@ -50,7 +73,7 @@ jobs:
           path: models/piper
           key: piper-en_US-lessac-medium-v2
 
-      - name: Download Piper voice model (English)
+      - name: Download Piper voice model
         if: steps.piper-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p models/piper
@@ -72,12 +95,17 @@ jobs:
             echo "::warning::Piper model download failed - gTTS fallback voice will be used"
           fi
 
-      - name: Generate stickman video and upload
+      - name: Generate the video and upload
         env:
+          VIDEO_STYLE: ${{ steps.kind.outputs.kind == 'long' && 'stickman_long' || 'stickman' }}
+          LONG_TARGET_MINUTES: ${{ github.event.inputs.minutes || '15' }}
           AUTO_UPLOAD: ${{ github.event.inputs.auto_upload || 'true' }}
+          TTS_PROVIDER: ${{ vars.TTS_PROVIDER || 'auto' }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GIMINI_API }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY || secrets.OPEN_IA_S }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
@@ -102,7 +130,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: video-output
-          path: output/*.mp4
+          name: video-${{ steps.kind.outputs.kind }}
+          path: |
+            output/*.mp4
+            output/*.jpg
           retention-days: 3
           if-no-files-found: ignore
