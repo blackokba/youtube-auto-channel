@@ -12,6 +12,7 @@ stickman_wide.py - نسخة أفقية 16:9 من محرك الستيك مان (�
 """
 import math
 import multiprocessing as mp
+import traceback
 import os
 import subprocess
 import tempfile
@@ -20,6 +21,7 @@ from functools import lru_cache
 from PIL import Image, ImageDraw
 
 from src import stickman_engine as E
+from src.logger import Logger
 from src.stickman_engine import (ACC, BLUE, GREEN, GREY, PINK, YELLOW, Cv, POSES, PROPS, THEMES, _draw_icon,
                                  _camera, _effects, _hang, _mirror, draw_bubble, ease, stickman, wrap_text)
 
@@ -326,6 +328,17 @@ def _frame(spec, t, d, idx, default_theme, scale, ssf, bg_cache=None):
     return cv.finish()
 
 
+def _safe_frame(spec, t, d, default_theme, scale, ssf):
+    """إطار بديل بسيط (خلفية + تعليق) يُستعمل لو فشل رسم المشهد الكامل لأي سبب."""
+    try:
+        cv = _new_cv(spec, default_theme, scale, ssf)
+        draw_caption(cv, spec.get("narration", ""), t, d)
+        return cv.finish()
+    except Exception:
+        ow, oh = int(WW * scale), int(WH * scale)
+        return Image.new("RGB", (ow, oh), (250, 247, 240))
+
+
 def _make_bg_cache(spec, default_theme, scale, ssf):
     if spec.get("image_mode") == "full":
         return None
@@ -343,15 +356,37 @@ def _render_segment(job):
            "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
            "-pix_fmt", "yuv420p", "-g", str(fps * 2), "-an", seg_path]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    reported = False
+
+    def report(where, exc):
+        nonlocal reported
+        if not reported:                       # نسجّل أول فشل لكل مشهد مع التفاصيل الكاملة (لتشخيصه لاحقًا)
+            reported = True
+            brief = {k: v for k, v in spec.items() if k != "narration"}
+            Logger.error(f"Scene {i}: {where} failed ({type(exc).__name__}: {exc}) - using a simple fallback frame. "
+                         f"spec={brief}\n{traceback.format_exc(limit=6)}")
+
     prev_img = None
     if prev_spec is not None:
-        prev_img = _frame(prev_spec, max(0.0, prev_dur - 1.0 / fps), prev_dur, i - 1, default_theme, scale, ssf)
-    bg_cache = _make_bg_cache(spec, default_theme, scale, ssf)
+        try:
+            prev_img = _frame(prev_spec, max(0.0, prev_dur - 1.0 / fps), prev_dur, i - 1, default_theme, scale, ssf)
+        except Exception as e:
+            report("previous-frame", e)
+            prev_img = _safe_frame(prev_spec, max(0.0, prev_dur - 1.0 / fps), prev_dur, default_theme, scale, ssf)
+    try:
+        bg_cache = _make_bg_cache(spec, default_theme, scale, ssf)
+    except Exception as e:
+        report("background", e)
+        bg_cache = None
     n = max(1, round(dur * fps))
     try:
         for fi in range(n):
             t = fi / fps
-            img = _frame(spec, t, dur, i, default_theme, scale, ssf, bg_cache)
+            try:
+                img = _frame(spec, t, dur, i, default_theme, scale, ssf, bg_cache)
+            except Exception as e:
+                report(f"frame t={t:.2f}", e)
+                img = _safe_frame(spec, t, dur, default_theme, scale, ssf)
             if prev_img is not None and t < TRANSITION:
                 p = ease(t / TRANSITION)
                 frame = Image.new("RGB", (ow, oh))

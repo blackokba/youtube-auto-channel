@@ -213,7 +213,8 @@ class VideoGenerator:
                 Logger.warning(f"Thumbnail failed: {e}")
                 thumb = None
         except Exception as e:
-            Logger.error(f"Long video generation failed: {e}")
+            import traceback
+            Logger.error(f"Long video generation failed: {type(e).__name__}: {e}\n{traceback.format_exc(limit=8)}")
             return None
         finally:
             import shutil

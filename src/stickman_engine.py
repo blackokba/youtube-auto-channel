@@ -101,9 +101,20 @@ class Cv:
     def _f(self, size):
         return _font(round(size * self.S))
 
+    @staticmethod
+    def _box(box):
+        """يرتّب الإحداثيات (x0<=x1, y0<=y1) ويرجّع None لو فيها NaN، فلا يرمي Pillow ValueError."""
+        x0, y0, x1, y1 = (float(v) for v in box)
+        if any(v != v for v in (x0, y0, x1, y1)):
+            return None
+        return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
+
     def rect(self, box, fill):
+        b = self._box(box)
+        if b is None:
+            return
         s = self.S
-        self.d.rectangle([box[0] * s, box[1] * s, box[2] * s, box[3] * s], fill=fill)
+        self.d.rectangle([b[0] * s, b[1] * s, b[2] * s, b[3] * s], fill=fill)
 
     def grad(self, y0, y1, c0, c1, steps=14):
         for i in range(steps):
@@ -112,6 +123,9 @@ class Cv:
             self.rect((0, y0 + (y1 - y0) * i / steps, self.lw, y0 + (y1 - y0) * (i + 1) / steps + 1), col)
 
     def circle(self, c, r, fill=None, outline=None, w=0):
+        r = abs(r)
+        if r != r or c[0] != c[0] or c[1] != c[1]:
+            return
         s = self.S
         self.d.ellipse([(c[0] - r) * s, (c[1] - r) * s, (c[0] + r) * s, (c[1] + r) * s],
                        fill=fill, outline=outline,
@@ -136,8 +150,12 @@ class Cv:
             self.poly(list(pts) + [pts[0]], w, outline)
 
     def rrect(self, box, r, fill=None, outline=None, w=0):
+        b = self._box(box)
+        if b is None:
+            return
         s = self.S
-        self.d.rounded_rectangle([v * s for v in box], r * s, fill=fill, outline=outline,
+        r = max(0.0, min(abs(r), (b[2] - b[0]) / 2, (b[3] - b[1]) / 2))   # نصف قطر لا يتجاوز نصف الصندوق
+        self.d.rounded_rectangle([v * s for v in b], r * s, fill=fill, outline=outline,
                                  width=max(1, int(w * s)) if outline else 0)
 
     def text(self, xy, s, size, fill=None, anchor="mm"):
