@@ -41,6 +41,11 @@ class Config:
     # صيغ أسلوب Stickman: explainer (سؤال فضول)، myth (خرافة مقابل حقيقة)، story (حوار بشخصيتين)
     STICKMAN_FORMATS = ["explainer", "myth", "story"]
 
+    # نماذج الذكاء الاصطناعي (قابلة للتغيير؛ عند 404 يُكتشف نموذج بديل تلقائيًا - src/models.py)
+    GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
+    GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
+
     # ==================== الفيديو الطويل (16:9) ====================
     # VIDEO_STYLE=stickman_long -> فيديو أفقي ~15 دقيقة
     STICKMAN_LONG_FORMATS = ["deep_dive", "myths", "story"]

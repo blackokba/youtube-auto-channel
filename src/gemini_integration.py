@@ -9,6 +9,7 @@ from src.config import Config
 from src.logger import Logger
 from src.ai_prompts import SYSTEM_PROMPT, build_user_prompt, validate_script
 from src import stickman_script
+from src.models import gemini_post
 
 GEMINI_URL = (
     "https://generativelanguage.googleapis.com/v1beta/models/"
@@ -36,10 +37,7 @@ def generate_story_with_gemini(topic, format_type="quiz"):
     }
 
     try:
-        resp = requests.post(
-            f"{GEMINI_URL}?key={Config.GEMINI_API_KEY}",
-            json=payload, timeout=40,
-        )
+        resp = gemini_post(payload, timeout=40)
         resp.raise_for_status()
         raw = resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
 
@@ -79,7 +77,7 @@ def generate_stickman_with_gemini(topic, format_type="explainer"):
         },
     }
     try:
-        resp = requests.post(f"{GEMINI_URL}?key={Config.GEMINI_API_KEY}", json=payload, timeout=60)
+        resp = gemini_post(payload, timeout=60)
         resp.raise_for_status()
         raw = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
         script = stickman_script.normalize_script(stickman_script.parse_json(raw))

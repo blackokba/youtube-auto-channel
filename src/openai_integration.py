@@ -11,7 +11,7 @@ from src.ai_prompts import SYSTEM_PROMPT, build_user_prompt, validate_script
 from src import stickman_script
 
 OPENAI_URL = "https://api.openai.com/v1/chat/completions"
-MODEL = "gpt-4o-mini"
+MODEL = Config.OPENAI_MODEL
 
 
 def generate_story_with_openai(topic, format_type="quiz"):

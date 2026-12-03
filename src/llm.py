@@ -8,31 +8,25 @@ import requests
 
 from src.config import Config
 from src.logger import Logger
+from src.models import gemini_post, groq_post
 from src.stickman_script import parse_json
 
 
 def _groq(system, user, max_tokens, temperature):
-    from src.groq_integration import GROQ_URL, MODEL
-    resp = requests.post(
-        GROQ_URL,
-        headers={"Authorization": f"Bearer {Config.GROQ_API_KEY}", "Content-Type": "application/json"},
-        json={"model": MODEL, "temperature": temperature, "max_tokens": max_tokens,
-              "response_format": {"type": "json_object"},
-              "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]},
-        timeout=90)
+    resp = groq_post({"temperature": temperature, "max_tokens": max_tokens,
+                      "response_format": {"type": "json_object"},
+                      "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]},
+                     timeout=120)
     resp.raise_for_status()
     return resp.json()["choices"][0]["message"]["content"]
 
 
 def _gemini(system, user, max_tokens, temperature):
-    from src.gemini_integration import GEMINI_URL
-    resp = requests.post(
-        f"{GEMINI_URL}?key={Config.GEMINI_API_KEY}",
-        json={"contents": [{"role": "user", "parts": [{"text": user}]}],
-              "systemInstruction": {"parts": [{"text": system}]},
-              "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens,
-                                   "responseMimeType": "application/json"}},
-        timeout=120)
+    resp = gemini_post({"contents": [{"role": "user", "parts": [{"text": user}]}],
+                        "systemInstruction": {"parts": [{"text": system}]},
+                        "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens,
+                                             "responseMimeType": "application/json"}},
+                       timeout=120)
     resp.raise_for_status()
     return resp.json()["candidates"][0]["content"]["parts"][0]["text"]
 
@@ -61,7 +55,7 @@ def providers():
     return chain
 
 
-def chat_json(system, user, validate=None, max_tokens=4000, temperature=0.7, attempts=2):
+def chat_json(system, user, validate=None, max_tokens=4000, temperature=0.7, attempts=3):
     """
     يجرّب كل مزوّد (حتى attempts مرات) ويرجّع أول JSON يمر من validate(data)->data|None.
     يرجّع None لو فشل الكل.
@@ -77,7 +71,10 @@ def chat_json(system, user, validate=None, max_tokens=4000, temperature=0.7, att
                 Logger.warning(f"{name}: response failed validation (attempt {attempt})")
             except requests.HTTPError as e:
                 status = e.response.status_code if e.response is not None else 0
-                Logger.warning(f"{name}: HTTP {status} (attempt {attempt})")
+                body = (e.response.text[:200] if e.response is not None else "")
+                Logger.warning(f"{name}: HTTP {status} (attempt {attempt}) {body.replace(chr(10), ' ')}")
+                if status == 429 and "insufficient_quota" in body:
+                    break               # لا رصيد: لا فائدة من الانتظار
                 if status == 429 and attempt < attempts:
                     wait = 20
                     try:
@@ -85,8 +82,8 @@ def chat_json(system, user, validate=None, max_tokens=4000, temperature=0.7, att
                     except (TypeError, ValueError):
                         pass
                     time.sleep(wait)
-                elif status in (401, 403):
-                    break               # مفتاح خاطئ: لا فائدة من إعادة المحاولة
+                elif status in (401, 403, 404):
+                    break               # مفتاح خاطئ أو نموذج غير موجود: لا فائدة من إعادة المحاولة
             except Exception as e:
                 Logger.warning(f"{name}: {e} (attempt {attempt})")
     return None

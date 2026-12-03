@@ -9,9 +9,10 @@ from src.config import Config
 from src.logger import Logger
 from src.ai_prompts import SYSTEM_PROMPT, build_user_prompt, validate_script
 from src import stickman_script
+from src.models import groq_post
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-MODEL = "llama-3.3-70b-versatile"
+MODEL = Config.GROQ_MODEL        # للتوافق فقط؛ الاختيار الفعلي في src.models.groq_post
 
 
 def generate_story_with_groq(topic, language="en", format_type="quiz"):
@@ -37,7 +38,7 @@ def generate_story_with_groq(topic, language="en", format_type="quiz"):
     }
 
     try:
-        resp = requests.post(GROQ_URL, headers=headers, json=payload, timeout=40)
+        resp = groq_post(payload, timeout=40)
         resp.raise_for_status()
         raw = resp.json()["choices"][0]["message"]["content"].strip()
 
@@ -82,7 +83,7 @@ def generate_stickman_with_groq(topic, format_type="explainer"):
         "Content-Type": "application/json",
     }
     try:
-        resp = requests.post(GROQ_URL, headers=headers, json=payload, timeout=60)
+        resp = groq_post(payload, timeout=60)
         resp.raise_for_status()
         raw = resp.json()["choices"][0]["message"]["content"]
         script = stickman_script.normalize_script(stickman_script.parse_json(raw))
@@ -145,7 +146,7 @@ def suggest_ai_topic(language, exclude_topics=None):
     }
 
     try:
-        resp = requests.post(GROQ_URL, headers=headers, json=payload, timeout=20)
+        resp = groq_post(payload, timeout=20)
         resp.raise_for_status()
         topic = resp.json()["choices"][0]["message"]["content"].strip().strip('"')
         return topic if topic else None

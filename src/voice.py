@@ -15,6 +15,7 @@ import requests
 
 from src.config import Config
 from src.logger import Logger
+from src.models import gemini_tts_discover, gemini_tts_model, set_gemini_tts_model
 from src.tts_engine import AUDIO_SR, _get_duration, generate_audio
 
 MAX_GEMINI_SECONDS = 45 * 60        # لا ننتظر Gemini أكثر من هذا الوقت الإجمالي
@@ -24,8 +25,10 @@ class GeminiTTSError(Exception):
     pass
 
 
-def _gemini_once(text, out_wav):
-    url = (f"https://generativelanguage.googleapis.com/v1beta/models/{Config.GEMINI_TTS_MODEL}"
+def _gemini_once(text, out_wav, _tried=None):
+    _tried = _tried if _tried is not None else set()
+    model = gemini_tts_model()
+    url = (f"https://generativelanguage.googleapis.com/v1beta/models/{model}"
            f":generateContent?key={Config.GEMINI_API_KEY}")
     payload = {
         "contents": [{"parts": [{"text": text}]}],
@@ -35,6 +38,13 @@ def _gemini_once(text, out_wav):
         },
     }
     resp = requests.post(url, json=payload, timeout=120)
+    if resp.status_code == 404:                       # النموذج أُوقف/غير متاح: نكتشف بديلًا ونعيد
+        _tried.add(model)
+        nxt = gemini_tts_discover(exclude=_tried)
+        if nxt:
+            Logger.warning(f"Gemini TTS model '{model}' not found - switching to '{nxt}'")
+            set_gemini_tts_model(nxt)
+            return _gemini_once(text, out_wav, _tried)
     if resp.status_code == 429:
         raise GeminiTTSError("rate-limited")
     if resp.status_code in (400, 401, 403, 404):
